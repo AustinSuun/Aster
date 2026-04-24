@@ -1,0 +1,13 @@
+:root {
+  color: #171717;
+  background: #f7f7f5;
+  font-family: "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.app-shell {
+  padding: 32px;
+}

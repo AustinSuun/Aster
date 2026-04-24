@@ -1,3 +1,6 @@
 .codex
 .superpowers/
 .worktrees/
+node_modules/
+dist/
+apps/*/dist/

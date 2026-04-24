@@ -1,0 +1,14 @@
+{
+  "name": "aster",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "dev:server": "pnpm --filter @aster/server dev",
+    "dev:web": "pnpm --filter @aster/web dev"
+  },
+  "packageManager": "pnpm@9.15.0"
+}
