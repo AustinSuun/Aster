@@ -24,6 +24,47 @@ const stringArray = (value: unknown): string[] =>
 const stringValue = (value: unknown, fallback = ""): string =>
   typeof value === "string" ? value : fallback;
 
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+
+const agentRole = (value: unknown): AgentState["role"] =>
+  oneOf(value, ["planner", "reviewer", "worker"], "worker");
+
+const workspaceKind = (value: unknown): WorkspaceState["kind"] =>
+  oneOf(value, ["git-worktree", "temp-copy"], "temp-copy");
+
+const verificationStatus = (value: unknown): ArtifactState["verification_status"] =>
+  oneOf(value, ["passed", "failed", "not_run"], "not_run");
+
+const taskStatusFromEventType = (eventType: AsterEvent["type"]): TaskState["status"] | undefined => {
+  if (eventType === "task.approved") {
+    return "approved";
+  }
+  if (eventType === "task.dispatched") {
+    return "dispatched";
+  }
+  if (eventType === "task.completed") {
+    return "completed";
+  }
+  if (eventType === "task.failed") {
+    return "failed";
+  }
+  return undefined;
+};
+
+const mergeDecisionFromEventType = (eventType: AsterEvent["type"]): MergeDecisionState["decision"] | undefined => {
+  if (eventType === "merge.applied") {
+    return "apply";
+  }
+  if (eventType === "merge.rejected") {
+    return "reject";
+  }
+  if (eventType === "merge.redispatched") {
+    return "redispatch";
+  }
+  return undefined;
+};
+
 export function projectEvents(events: AsterEvent[]): AsterState {
   const state = emptyState();
 
@@ -68,8 +109,9 @@ export function projectEvents(events: AsterEvent[]): AsterState {
       event.task_id
     ) {
       const task = state.tasks[event.task_id];
+      const status = taskStatusFromEventType(event.type);
       if (task) {
-        task.status = event.type.split(".")[1] as TaskState["status"];
+        task.status = status ?? task.status;
         task.updated_at = event.ts;
       }
     }
@@ -79,7 +121,7 @@ export function projectEvents(events: AsterEvent[]): AsterState {
         id: event.agent_id,
         run_id: event.run_id,
         task_id: event.task_id,
-        role: stringValue(event.payload.role) as AgentState["role"],
+        role: agentRole(event.payload.role),
         engine: "codex",
         status: "running",
         updated_at: event.ts
@@ -100,7 +142,7 @@ export function projectEvents(events: AsterEvent[]): AsterState {
         run_id: event.run_id,
         task_id: event.task_id,
         agent_id: event.agent_id,
-        kind: stringValue(event.payload.kind) as WorkspaceState["kind"],
+        kind: workspaceKind(event.payload.kind),
         root_path: stringValue(event.payload.root_path),
         updated_at: event.ts
       } satisfies WorkspaceState;
@@ -114,10 +156,7 @@ export function projectEvents(events: AsterEvent[]): AsterState {
         agent_id: event.agent_id,
         diff_path: stringValue(event.payload.diff_path),
         summary_path: stringValue(event.payload.summary_path),
-        verification_status: stringValue(
-          event.payload.verification_status,
-          "not_run"
-        ) as ArtifactState["verification_status"],
+        verification_status: verificationStatus(event.payload.verification_status),
         updated_at: event.ts
       } satisfies ArtifactState;
     }
@@ -127,12 +166,13 @@ export function projectEvents(events: AsterEvent[]): AsterState {
       event.decision_id &&
       event.artifact_id
     ) {
+      const decision = mergeDecisionFromEventType(event.type);
       state.mergeDecisions[event.decision_id] = {
         id: event.decision_id,
         run_id: event.run_id,
         task_id: event.task_id,
         artifact_id: event.artifact_id,
-        decision: stringValue(event.payload.decision) as MergeDecisionState["decision"],
+        decision: decision ?? "reject",
         reason: stringValue(event.payload.reason),
         updated_at: event.ts
       } satisfies MergeDecisionState;

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,6 +21,13 @@ async function createLog() {
 }
 
 describe("JsonlEventLog", () => {
+  it("returns an empty list when the log file does not exist", async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "aster-events-"));
+    const log = new JsonlEventLog(join(tempDir, "missing", "events.jsonl"));
+
+    await expect(log.readAll()).resolves.toEqual([]);
+  });
+
   it("appends and reads events in order", async () => {
     const log = await createLog();
     const event: AsterEvent = {
@@ -39,6 +46,33 @@ describe("JsonlEventLog", () => {
     ]);
 
     await expect(readFile(join(tempDir!, "events.jsonl"), "utf8")).resolves.toContain("run.created");
+  });
+
+  it("serializes concurrent appends in invocation order", async () => {
+    const log = await createLog();
+    const events: AsterEvent[] = Array.from({ length: 25 }, (_, index) => ({
+      ts: `2026-04-24T00:00:${String(index).padStart(2, "0")}.000Z`,
+      type: "run.created",
+      run_id: `run_${index}`,
+      payload: { goal: `goal ${index}`, repo_path: "/repo" }
+    }));
+
+    await Promise.all(events.map((event) => log.append(event)));
+
+    await expect(log.readAll()).resolves.toEqual(events);
+  });
+
+  it("reports JSON parse errors with log line context", async () => {
+    const log = await createLog();
+    await log.append({
+      ts: "2026-04-24T00:00:00.000Z",
+      type: "run.created",
+      run_id: "run_1",
+      payload: { goal: "valid", repo_path: "/repo" }
+    });
+    await writeFile(join(tempDir!, "events.jsonl"), "{bad json}\n", { flag: "a" });
+
+    await expect(log.readAll()).rejects.toThrow("events.jsonl line 2");
   });
 
   it("projects run, task, agent, artifact, and merge state", () => {
@@ -109,5 +143,60 @@ describe("JsonlEventLog", () => {
     expect(state.workspaces["ws_1"].kind).toBe("git-worktree");
     expect(state.artifacts["artifact_1"].verification_status).toBe("passed");
     expect(state.mergeDecisions["merge_1"].decision).toBe("apply");
+  });
+
+  it("derives merge decisions from event type instead of payload", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "merge.rejected",
+        run_id: "run_1",
+        task_id: "task_1",
+        artifact_id: "artifact_1",
+        decision_id: "merge_1",
+        payload: { decision: "apply", reason: "unsafe patch" }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.mergeDecisions["merge_1"].decision).toBe("reject");
+  });
+
+  it("uses safe defaults for invalid enum payload values", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "agent_1",
+        payload: { role: "admin" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "workspace.ready",
+        run_id: "run_1",
+        workspace_id: "workspace_1",
+        payload: { kind: "network-share", root_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "artifact.submitted",
+        run_id: "run_1",
+        task_id: "task_1",
+        artifact_id: "artifact_1",
+        payload: {
+          diff_path: "artifact.diff",
+          summary_path: "summary.md",
+          verification_status: "unknown"
+        }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.agents["agent_1"].role).toBe("worker");
+    expect(state.workspaces["workspace_1"].kind).toBe("temp-copy");
+    expect(state.artifacts["artifact_1"].verification_status).toBe("not_run");
   });
 });
