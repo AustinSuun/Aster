@@ -21,7 +21,7 @@ const isPathWithin = (childPath: string, parentPath: string) => {
 };
 
 const assertSafeIdPart = (value: string): void => {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+  if (!/^[A-Za-z0-9_]+$/.test(value)) {
     throw new Error(`invalid workspace id: ${value}`);
   }
 };
@@ -61,22 +61,42 @@ const acquireWorkspaceLock = async (lockPath: string, rootPath: string): Promise
   }
 };
 
+const shouldExcludePath = (path: string, excludedRoots: string[]): boolean =>
+  excludedRoots.some((excludedRoot) => isPathWithin(resolve(path), excludedRoot));
+
+const copyPath = async (sourcePath: string, targetPath: string, excludedRoots: string[]): Promise<void> => {
+  const resolvedSourcePath = resolve(sourcePath);
+  if (shouldExcludePath(resolvedSourcePath, excludedRoots)) {
+    return;
+  }
+
+  if (isPathWithin(resolve(targetPath), resolvedSourcePath)) {
+    const sourceStats = await lstat(sourcePath);
+    if (!sourceStats.isDirectory()) {
+      await cp(sourcePath, targetPath, { recursive: true });
+      return;
+    }
+
+    await mkdir(targetPath, { recursive: true });
+    const entries = await readdir(sourcePath, { withFileTypes: true });
+    for (const entry of entries) {
+      await copyPath(join(sourcePath, entry.name), join(targetPath, entry.name), excludedRoots);
+    }
+    return;
+  }
+
+  await cp(sourcePath, targetPath, {
+    recursive: true,
+    filter: (source) => !shouldExcludePath(source, excludedRoots)
+  });
+};
+
 const copyWorkspaceContents = async (sourceRoot: string, targetRoot: string, excludedRoots: string[]): Promise<void> => {
   const entries = await readdir(sourceRoot, { withFileTypes: true });
   const resolvedExcludedRoots = excludedRoots.map((root) => resolve(root));
 
   for (const entry of entries) {
-    const sourcePath = join(sourceRoot, entry.name);
-    const resolvedSourcePath = resolve(sourcePath);
-    const isExcluded = resolvedExcludedRoots.some(
-      (excludedRoot) => isPathWithin(resolvedSourcePath, excludedRoot) || isPathWithin(excludedRoot, resolvedSourcePath)
-    );
-
-    if (isExcluded) {
-      continue;
-    }
-
-    await cp(sourcePath, join(targetRoot, entry.name), { recursive: true });
+    await copyPath(join(sourceRoot, entry.name), join(targetRoot, entry.name), resolvedExcludedRoots);
   }
 };
 

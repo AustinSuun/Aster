@@ -69,6 +69,29 @@ describe("WorkspaceManager", () => {
     expect(commands).toEqual([]);
   });
 
+  it("rejects workspace ids that would collide through the id delimiter", async () => {
+    const root = await createTempDir();
+    const manager = new WorkspaceManager({
+      workspacesRoot: join(root, ".aster", "workspaces"),
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    await expect(
+      manager.createGitWorktree({
+        repoPath: root,
+        runId: "a-b",
+        taskId: "c"
+      })
+    ).rejects.toThrow("invalid workspace id");
+    await expect(
+      manager.createTempCopy({
+        sourcePath: root,
+        runId: "a",
+        taskId: "b-c"
+      })
+    ).rejects.toThrow("invalid workspace id");
+  });
+
   it("creates a temporary copy workspace", async () => {
     const root = await createTempDir();
     await writeFile(join(root, "README.md"), "hello");
@@ -134,6 +157,28 @@ describe("WorkspaceManager", () => {
 
     await expect(readFile(join(workspace.rootPath, "README.md"), "utf8")).resolves.toBe("hello");
     await expect(readFile(join(workspace.rootPath, "workspaces", "internal.txt"), "utf8")).rejects.toThrow();
+  });
+
+  it("keeps sibling content when the workspaces root is nested inside a top-level source entry", async () => {
+    const root = await createTempDir();
+    const workspacesRoot = join(root, "packages", ".aster", "workspaces");
+    await mkdir(join(root, "packages", "app"), { recursive: true });
+    await mkdir(workspacesRoot, { recursive: true });
+    await writeFile(join(root, "packages", "app", "README.md"), "package");
+    await writeFile(join(workspacesRoot, "internal.txt"), "state");
+    const manager = new WorkspaceManager({
+      workspacesRoot,
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    const workspace = await manager.createTempCopy({
+      sourcePath: root,
+      runId: "run_1",
+      taskId: "task_docs"
+    });
+
+    await expect(readFile(join(workspace.rootPath, "packages", "app", "README.md"), "utf8")).resolves.toBe("package");
+    await expect(readFile(join(workspace.rootPath, "packages", ".aster", "workspaces", "internal.txt"), "utf8")).rejects.toThrow();
   });
 
   it("rejects an existing temporary copy destination instead of merging stale files", async () => {
