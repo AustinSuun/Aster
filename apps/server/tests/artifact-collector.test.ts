@@ -42,6 +42,8 @@ describe("ArtifactCollector", () => {
 
     expect(artifact.id).toBe("task_1-worker_1");
     expect(commands[0]).toEqual(["git", "-C", join(root, "workspace"), "diff"]);
+    expect(artifact.diffPath).toBe(join(root, "artifacts", "run_1", "task_1", "patch.diff"));
+    expect(artifact.summaryPath).toBe(join(root, "artifacts", "run_1", "task_1", "summary.md"));
     await expect(readFile(artifact.diffPath, "utf8")).resolves.toContain("diff --git");
     await expect(readFile(artifact.summaryPath, "utf8")).resolves.toBe("Changed auth tests");
     expect(artifact.verificationStatus).toBe("passed");
