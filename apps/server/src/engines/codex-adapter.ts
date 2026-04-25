@@ -1,40 +1,84 @@
+import { realpath } from "node:fs/promises";
+import { isAbsolute, relative } from "node:path";
 import { nanoid } from "nanoid";
-import type { CommandRunner, EngineAdapter, SessionHandle, StartSessionInput } from "./types";
+import type { ApprovalPolicy, CommandRunner, EngineAdapter, SessionHandle, StartSessionInput } from "./types";
 
 export class CodexAdapter implements EngineAdapter {
   constructor(private readonly options: { runCommand: CommandRunner }) {}
 
   async startSession(input: StartSessionInput): Promise<SessionHandle> {
-    const prompt = [`Role: ${input.role}`, "", input.initialPrompt].join("\n");
+    const normalizedInput = await normalizeStartSessionInput(input);
+    const prompt = [`Role: ${normalizedInput.role}`, "", normalizedInput.initialPrompt].join("\n");
     const result = await this.options.runCommand(
       "codex",
-      codexExecArgs(input),
-      { cwd: input.workspaceRoot, input: prompt }
+      codexExecArgs(normalizedInput),
+      { cwd: normalizedInput.workspaceRoot, input: prompt }
     );
 
     if (result.exitCode !== 0) {
-      throw new Error(`codex exec failed: ${result.stderr || result.stdout}`);
+      throw new Error(`codex exec failed\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     }
 
     return {
       id: `codex_${nanoid(10)}`,
-      role: input.role,
+      role: normalizedInput.role,
       finalMessage: parseFinalMessage(result.stdout),
       rawOutput: result.stdout
     };
   }
 }
 
+async function normalizeStartSessionInput(input: StartSessionInput): Promise<StartSessionInput> {
+  const workspaceRoot = await normalizeRoot(input.workspaceRoot, "workspaceRoot");
+  const writableRoots = [...new Set(await Promise.all(input.writableRoots.map((root) => normalizeRoot(root, "writableRoots"))))].sort();
+
+  for (const root of writableRoots) {
+    if (root !== workspaceRoot && isPathWithin(workspaceRoot, root)) {
+      throw new Error(`writableRoots cannot be an ancestor of workspaceRoot: ${root}`);
+    }
+  }
+
+  return { ...input, workspaceRoot, writableRoots };
+}
+
+async function normalizeRoot(root: string, label: string): Promise<string> {
+  if (!isAbsolute(root)) {
+    throw new Error(`${label} must be absolute: ${root}`);
+  }
+
+  return realpath(root);
+}
+
+function isPathWithin(childPath: string, parentPath: string): boolean {
+  const relativePath = relative(parentPath, childPath);
+  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+}
+
+function approvalPolicyValue(policy: ApprovalPolicy): string {
+  if (policy === "conservative") {
+    return "on-request";
+  }
+  if (policy === "tiered") {
+    return "on-failure";
+  }
+  return "never";
+}
+
 function codexExecArgs(input: StartSessionInput): string[] {
-  const args = ["exec", "--json", "-C", input.workspaceRoot, "--sandbox", input.sandboxMode];
+  const args = [
+    "exec",
+    "--json",
+    "-C",
+    input.workspaceRoot,
+    "--sandbox",
+    input.sandboxMode,
+    "-c",
+    `approval_policy="${approvalPolicyValue(input.approvalPolicy)}"`
+  ];
   const extraWritableRoots = [...new Set(input.writableRoots.filter((root) => root !== input.workspaceRoot))];
 
   for (const root of extraWritableRoots) {
     args.push("--add-dir", root);
-  }
-
-  if (input.approvalPolicy === "auto-low-risk") {
-    args.push("--full-auto");
   }
 
   args.push("-");
@@ -45,9 +89,12 @@ function parseFinalMessage(stdout: string): string {
   const lines = stdout.split("\n").filter(Boolean);
   for (const line of lines.reverse()) {
     try {
-      const event = JSON.parse(line) as { type?: string; message?: string };
+      const event = JSON.parse(line) as { type?: string; message?: string; error?: { message?: string } };
       if (event.type === "agent_message" && typeof event.message === "string") {
         return event.message;
+      }
+      if (event.type === "turn.failed") {
+        return event.error?.message ?? event.message ?? line;
       }
     } catch {
       continue;
