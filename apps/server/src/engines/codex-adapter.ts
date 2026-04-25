@@ -5,11 +5,10 @@ export class CodexAdapter implements EngineAdapter {
   constructor(private readonly options: { runCommand: CommandRunner }) {}
 
   async startSession(input: StartSessionInput): Promise<SessionHandle> {
-    const approval = input.approvalPolicy === "auto-low-risk" ? "never" : "on-request";
     const prompt = [`Role: ${input.role}`, "", input.initialPrompt].join("\n");
     const result = await this.options.runCommand(
       "codex",
-      ["exec", "--json", "-C", input.workspaceRoot, "--sandbox", input.sandboxMode, "--ask-for-approval", approval, "-"],
+      codexExecArgs(input),
       { cwd: input.workspaceRoot, input: prompt }
     );
 
@@ -24,6 +23,22 @@ export class CodexAdapter implements EngineAdapter {
       rawOutput: result.stdout
     };
   }
+}
+
+function codexExecArgs(input: StartSessionInput): string[] {
+  const args = ["exec", "--json", "-C", input.workspaceRoot, "--sandbox", input.sandboxMode];
+  const extraWritableRoots = [...new Set(input.writableRoots.filter((root) => root !== input.workspaceRoot))];
+
+  for (const root of extraWritableRoots) {
+    args.push("--add-dir", root);
+  }
+
+  if (input.approvalPolicy === "auto-low-risk") {
+    args.push("--full-auto");
+  }
+
+  args.push("-");
+  return args;
 }
 
 function parseFinalMessage(stdout: string): string {
