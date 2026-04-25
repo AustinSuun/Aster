@@ -20,6 +20,24 @@ const isPathWithin = (childPath: string, parentPath: string) => {
   return relativePath === "" || (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath));
 };
 
+const assertSafeIdPart = (value: string): void => {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new Error(`invalid workspace id: ${value}`);
+  }
+};
+
+const workspaceId = (runId: string, taskId: string): string => {
+  assertSafeIdPart(runId);
+  assertSafeIdPart(taskId);
+  return `${runId}-${taskId}`;
+};
+
+const assertWorkspacePath = (rootPath: string, workspacesRoot: string): void => {
+  if (!isPathWithin(resolve(rootPath), resolve(workspacesRoot))) {
+    throw new Error(`workspace path escapes workspaces root: ${rootPath}`);
+  }
+};
+
 const pathExists = async (path: string): Promise<boolean> => {
   try {
     await lstat(path);
@@ -43,15 +61,22 @@ const acquireWorkspaceLock = async (lockPath: string, rootPath: string): Promise
   }
 };
 
-const copyWorkspaceContents = async (sourceRoot: string, targetRoot: string): Promise<void> => {
+const copyWorkspaceContents = async (sourceRoot: string, targetRoot: string, excludedRoots: string[]): Promise<void> => {
   const entries = await readdir(sourceRoot, { withFileTypes: true });
+  const resolvedExcludedRoots = excludedRoots.map((root) => resolve(root));
 
   for (const entry of entries) {
-    if (entry.name === ".git" || entry.name === ".aster") {
+    const sourcePath = join(sourceRoot, entry.name);
+    const resolvedSourcePath = resolve(sourcePath);
+    const isExcluded = resolvedExcludedRoots.some(
+      (excludedRoot) => isPathWithin(resolvedSourcePath, excludedRoot) || isPathWithin(excludedRoot, resolvedSourcePath)
+    );
+
+    if (isExcluded) {
       continue;
     }
 
-    await cp(join(sourceRoot, entry.name), join(targetRoot, entry.name), { recursive: true });
+    await cp(sourcePath, join(targetRoot, entry.name), { recursive: true });
   }
 };
 
@@ -64,8 +89,9 @@ export class WorkspaceManager {
   ) {}
 
   async createGitWorktree(input: { repoPath: string; runId: string; taskId: string }): Promise<WorkspaceDescriptor> {
-    const id = `${input.runId}-${input.taskId}`;
+    const id = workspaceId(input.runId, input.taskId);
     const rootPath = join(this.options.workspacesRoot, id);
+    assertWorkspacePath(rootPath, this.options.workspacesRoot);
     const branchName = `aster/${input.runId}/${input.taskId}`;
     await mkdir(this.options.workspacesRoot, { recursive: true });
     const result = await this.options.runCommand("git", [
@@ -86,10 +112,12 @@ export class WorkspaceManager {
   }
 
   async createTempCopy(input: { sourcePath: string; runId: string; taskId: string }): Promise<WorkspaceDescriptor> {
-    const id = `${input.runId}-${input.taskId}`;
+    const id = workspaceId(input.runId, input.taskId);
     const rootPath = join(this.options.workspacesRoot, id);
+    assertWorkspacePath(rootPath, this.options.workspacesRoot);
     const sourceRoot = resolve(input.sourcePath);
     const resolvedRootPath = resolve(rootPath);
+    const workspacesRoot = resolve(this.options.workspacesRoot);
     const lockPath = `${rootPath}.lock`;
     await mkdir(this.options.workspacesRoot, { recursive: true });
     await acquireWorkspaceLock(lockPath, rootPath);
@@ -104,7 +132,11 @@ export class WorkspaceManager {
       await mkdir(stagingParent, { recursive: true });
       copyTarget = await mkdtemp(join(stagingParent, `.aster-copy-${id}-`));
 
-      await copyWorkspaceContents(sourceRoot, copyTarget);
+      await copyWorkspaceContents(sourceRoot, copyTarget, [
+        join(sourceRoot, ".git"),
+        join(sourceRoot, ".aster"),
+        workspacesRoot
+      ]);
 
       await rename(copyTarget, rootPath);
     } catch (error) {

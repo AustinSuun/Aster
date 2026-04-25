@@ -41,6 +41,34 @@ describe("WorkspaceManager", () => {
     expect(commands[0]).toEqual(["git", "-C", root, "worktree", "add", workspace.rootPath, "-b", "aster/run_1/task_1"]);
   });
 
+  it("rejects unsafe workspace ids before creating workspaces", async () => {
+    const root = await createTempDir();
+    const commands: string[][] = [];
+    const manager = new WorkspaceManager({
+      workspacesRoot: join(root, ".aster", "workspaces"),
+      runCommand: async (command, args) => {
+        commands.push([command, ...args]);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+    });
+
+    await expect(
+      manager.createGitWorktree({
+        repoPath: root,
+        runId: "../run_1",
+        taskId: "task_1"
+      })
+    ).rejects.toThrow("invalid workspace id");
+    await expect(
+      manager.createTempCopy({
+        sourcePath: root,
+        runId: "run_1",
+        taskId: "../task_docs"
+      })
+    ).rejects.toThrow("invalid workspace id");
+    expect(commands).toEqual([]);
+  });
+
   it("creates a temporary copy workspace", async () => {
     const root = await createTempDir();
     await writeFile(join(root, "README.md"), "hello");
@@ -87,6 +115,27 @@ describe("WorkspaceManager", () => {
     expect(sourceParentEntries.filter((entry) => entry.startsWith(".aster-copy-run_1-task_docs-"))).toEqual([]);
   });
 
+  it("excludes a custom workspaces root inside the source tree", async () => {
+    const root = await createTempDir();
+    const workspacesRoot = join(root, "workspaces");
+    await mkdir(workspacesRoot, { recursive: true });
+    await writeFile(join(root, "README.md"), "hello");
+    await writeFile(join(workspacesRoot, "internal.txt"), "state");
+    const manager = new WorkspaceManager({
+      workspacesRoot,
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    const workspace = await manager.createTempCopy({
+      sourcePath: root,
+      runId: "run_1",
+      taskId: "task_docs"
+    });
+
+    await expect(readFile(join(workspace.rootPath, "README.md"), "utf8")).resolves.toBe("hello");
+    await expect(readFile(join(workspace.rootPath, "workspaces", "internal.txt"), "utf8")).rejects.toThrow();
+  });
+
   it("rejects an existing temporary copy destination instead of merging stale files", async () => {
     const root = await createTempDir();
     const workspacesRoot = join(root, "..workspaces");
@@ -112,6 +161,11 @@ describe("WorkspaceManager", () => {
   });
 
   it("does not delete the final workspace path when staged rename fails", async () => {
+    const sourceRoot = join(tmpdir(), "repo");
+    const workspacesRoot = join(sourceRoot, ".aster", "workspaces");
+    const rootPath = join(workspacesRoot, "run_1-task_docs");
+    const lockPath = `${rootPath}.lock`;
+    const stagingPath = join(workspacesRoot, ".aster-copy-run_1-task_docs-staging");
     const removedPaths: string[] = [];
     await vi.resetModules();
     vi.doMock("node:fs/promises", () => ({
@@ -122,7 +176,7 @@ describe("WorkspaceManager", () => {
         throw error;
       },
       mkdir: async () => undefined,
-      mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      mkdtemp: async () => stagingPath,
       readdir: async () => [{ name: "README.md" }],
       rename: async () => {
         throw new Error("rename failed");
@@ -133,24 +187,24 @@ describe("WorkspaceManager", () => {
     }));
     const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
     const manager = new MockedWorkspaceManager({
-      workspacesRoot: "/repo/.aster/workspaces",
+      workspacesRoot,
       runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
     });
 
     try {
       await expect(
         manager.createTempCopy({
-          sourcePath: "/repo",
+          sourcePath: sourceRoot,
           runId: "run_1",
           taskId: "task_docs"
         })
       ).rejects.toThrow("rename failed");
 
       expect(removedPaths).toEqual([
-        "/repo/.aster-copy-run_1-task_docs-staging",
-        "/repo/.aster/workspaces/run_1-task_docs.lock"
+        stagingPath,
+        lockPath
       ]);
-      expect(removedPaths).not.toContain("/repo/.aster/workspaces/run_1-task_docs");
+      expect(removedPaths).not.toContain(rootPath);
     } finally {
       vi.doUnmock("node:fs/promises");
       await vi.resetModules();
@@ -158,6 +212,11 @@ describe("WorkspaceManager", () => {
   });
 
   it("rejects a temporary copy destination that is already being created", async () => {
+    const sourceRoot = join(tmpdir(), "repo");
+    const workspacesRoot = join(sourceRoot, ".aster", "workspaces");
+    const rootPath = join(workspacesRoot, "run_1-task_docs");
+    const lockPath = `${rootPath}.lock`;
+    const stagingPath = join(workspacesRoot, ".aster-copy-run_1-task_docs-staging");
     const copiedPaths: string[] = [];
     await vi.resetModules();
     vi.doMock("node:fs/promises", () => ({
@@ -170,27 +229,27 @@ describe("WorkspaceManager", () => {
         throw error;
       },
       mkdir: async (path: string) => {
-        if (path === "/repo/.aster/workspaces/run_1-task_docs.lock") {
+        if (path === lockPath) {
           const error = new Error("lock exists") as NodeJS.ErrnoException;
           error.code = "EEXIST";
           throw error;
         }
       },
-      mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      mkdtemp: async () => stagingPath,
       readdir: async () => [{ name: "README.md" }],
       rename: async () => undefined,
       rm: async () => undefined
     }));
     const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
     const manager = new MockedWorkspaceManager({
-      workspacesRoot: "/repo/.aster/workspaces",
+      workspacesRoot,
       runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
     });
 
     try {
       await expect(
         manager.createTempCopy({
-          sourcePath: "/repo",
+          sourcePath: sourceRoot,
           runId: "run_1",
           taskId: "task_docs"
         })
@@ -204,6 +263,11 @@ describe("WorkspaceManager", () => {
   });
 
   it("stages nested temporary copies inside the workspaces root", async () => {
+    const parent = join(tmpdir(), "parent");
+    const sourceRoot = join(parent, "repo");
+    const workspacesRoot = join(sourceRoot, ".aster", "workspaces");
+    const rootPath = join(workspacesRoot, "run_1-task_docs");
+    const stagingPath = join(workspacesRoot, ".aster-copy-run_1-task_docs-staging");
     const copiedPaths: Array<[string, string]> = [];
     const mkdirPaths: string[] = [];
     const mkdtempPrefixes: string[] = [];
@@ -219,7 +283,7 @@ describe("WorkspaceManager", () => {
       },
       mkdir: async (path: string) => {
         mkdirPaths.push(path);
-        if (path === "/parent") {
+        if (path === parent) {
           const error = new Error("parent is not writable") as NodeJS.ErrnoException;
           error.code = "EACCES";
           throw error;
@@ -227,7 +291,7 @@ describe("WorkspaceManager", () => {
       },
       mkdtemp: async (prefix: string) => {
         mkdtempPrefixes.push(prefix);
-        return "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging";
+        return stagingPath;
       },
       readdir: async () => [{ name: "README.md" }, { name: ".git" }, { name: ".aster" }, { name: "src" }],
       rename: async () => undefined,
@@ -235,28 +299,28 @@ describe("WorkspaceManager", () => {
     }));
     const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
     const manager = new MockedWorkspaceManager({
-      workspacesRoot: "/parent/repo/.aster/workspaces",
+      workspacesRoot,
       runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
     });
 
     try {
       await expect(
         manager.createTempCopy({
-          sourcePath: "/parent/repo",
+          sourcePath: sourceRoot,
           runId: "run_1",
           taskId: "task_docs"
         })
       ).resolves.toEqual({
         id: "run_1-task_docs",
         kind: "temp-copy",
-        rootPath: "/parent/repo/.aster/workspaces/run_1-task_docs"
+        rootPath
       });
 
-      expect(mkdirPaths).not.toContain("/parent");
-      expect(mkdtempPrefixes).toEqual(["/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-"]);
+      expect(mkdirPaths).not.toContain(parent);
+      expect(mkdtempPrefixes).toEqual([join(workspacesRoot, ".aster-copy-run_1-task_docs-")]);
       expect(copiedPaths).toEqual([
-        ["/parent/repo/README.md", "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging/README.md"],
-        ["/parent/repo/src", "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging/src"]
+        [join(sourceRoot, "README.md"), join(stagingPath, "README.md")],
+        [join(sourceRoot, "src"), join(stagingPath, "src")]
       ]);
     } finally {
       vi.doUnmock("node:fs/promises");
