@@ -1,5 +1,5 @@
-import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { cp, lstat, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type CommandResult = {
   stdout: string;
@@ -17,7 +17,19 @@ export type WorkspaceDescriptor = {
 
 const isPathWithin = (childPath: string, parentPath: string) => {
   const relativePath = relative(parentPath, childPath);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+  return relativePath === "" || (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath));
+};
+
+const pathExists = async (path: string): Promise<boolean> => {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
 };
 
 export class WorkspaceManager {
@@ -57,9 +69,15 @@ export class WorkspaceManager {
     const resolvedRootPath = resolve(rootPath);
     await mkdir(this.options.workspacesRoot, { recursive: true });
 
-    const copyTarget = isPathWithin(resolvedRootPath, sourceRoot)
-      ? await mkdtemp(join(dirname(sourceRoot), `.aster-copy-${id}-`))
-      : rootPath;
+    if (await pathExists(resolvedRootPath)) {
+      throw new Error(`workspace already exists: ${rootPath}`);
+    }
+
+    const stagingParent = isPathWithin(resolve(this.options.workspacesRoot), sourceRoot)
+      ? dirname(sourceRoot)
+      : resolve(this.options.workspacesRoot);
+    await mkdir(stagingParent, { recursive: true });
+    const copyTarget = await mkdtemp(join(stagingParent, `.aster-copy-${id}-`));
 
     try {
       await cp(sourceRoot, copyTarget, {
@@ -73,13 +91,10 @@ export class WorkspaceManager {
         }
       });
 
-      if (copyTarget !== rootPath) {
-        await rename(copyTarget, rootPath);
-      }
+      await rename(copyTarget, rootPath);
     } catch (error) {
-      if (copyTarget !== rootPath) {
-        await rm(copyTarget, { recursive: true, force: true });
-      }
+      await rm(copyTarget, { recursive: true, force: true });
+      await rm(rootPath, { recursive: true, force: true });
       throw error;
     }
 

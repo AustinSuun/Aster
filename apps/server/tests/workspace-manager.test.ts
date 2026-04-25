@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkspaceManager } from "../src/workspaces/workspace-manager";
 
@@ -57,5 +57,57 @@ describe("WorkspaceManager", () => {
 
     expect(workspace.kind).toBe("temp-copy");
     await expect(readFile(join(workspace.rootPath, "README.md"), "utf8")).resolves.toBe("hello");
+  });
+
+  it("excludes repository metadata and cleans staging directories from temporary copies", async () => {
+    const root = await createTempDir();
+    await mkdir(join(root, ".git"), { recursive: true });
+    await mkdir(join(root, ".aster", "cache"), { recursive: true });
+    await mkdir(join(root, "..workspace"), { recursive: true });
+    await writeFile(join(root, "README.md"), "hello");
+    await writeFile(join(root, ".git", "HEAD"), "ref: refs/heads/main");
+    await writeFile(join(root, ".aster", "cache", "state.json"), "{}");
+    await writeFile(join(root, "..workspace", "note.md"), "valid child");
+    const manager = new WorkspaceManager({
+      workspacesRoot: join(root, ".aster", "workspaces"),
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    const workspace = await manager.createTempCopy({
+      sourcePath: root,
+      runId: "run_1",
+      taskId: "task_docs"
+    });
+
+    await expect(readFile(join(workspace.rootPath, "README.md"), "utf8")).resolves.toBe("hello");
+    await expect(readFile(join(workspace.rootPath, "..workspace", "note.md"), "utf8")).resolves.toBe("valid child");
+    await expect(readFile(join(workspace.rootPath, ".git", "HEAD"), "utf8")).rejects.toThrow();
+    await expect(readFile(join(workspace.rootPath, ".aster", "cache", "state.json"), "utf8")).rejects.toThrow();
+    const sourceParentEntries = await readdir(dirname(root));
+    expect(sourceParentEntries.filter((entry) => entry.startsWith(".aster-copy-run_1-task_docs-"))).toEqual([]);
+  });
+
+  it("rejects an existing temporary copy destination instead of merging stale files", async () => {
+    const root = await createTempDir();
+    const workspacesRoot = join(root, "..workspaces");
+    const destination = join(workspacesRoot, "run_1-task_docs");
+    await mkdir(destination, { recursive: true });
+    await writeFile(join(destination, "stale.txt"), "old");
+    await writeFile(join(root, "README.md"), "hello");
+    const manager = new WorkspaceManager({
+      workspacesRoot,
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    await expect(
+      manager.createTempCopy({
+        sourcePath: root,
+        runId: "run_1",
+        taskId: "task_docs"
+      })
+    ).rejects.toThrow("workspace already exists");
+
+    await expect(readFile(join(destination, "stale.txt"), "utf8")).resolves.toBe("old");
+    await expect(readFile(join(destination, "README.md"), "utf8")).rejects.toThrow();
   });
 });
