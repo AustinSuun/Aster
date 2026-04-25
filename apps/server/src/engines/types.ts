@@ -9,6 +9,7 @@ export type StartSessionInput = {
   approvalPolicy: ApprovalPolicy;
   sandboxMode: SandboxMode;
   initialPrompt: string;
+  skipGitRepoCheck?: boolean;
 };
 
 export type SessionHandle = {

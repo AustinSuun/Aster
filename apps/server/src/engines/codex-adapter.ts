@@ -59,7 +59,7 @@ function approvalPolicyValue(policy: ApprovalPolicy): string {
     return "on-request";
   }
   if (policy === "tiered") {
-    return "on-failure";
+    return "on-request";
   }
   return "never";
 }
@@ -79,6 +79,10 @@ function codexExecArgs(input: StartSessionInput): string[] {
 
   for (const root of extraWritableRoots) {
     args.push("--add-dir", root);
+  }
+
+  if (input.skipGitRepoCheck) {
+    args.push("--skip-git-repo-check");
   }
 
   args.push("-");

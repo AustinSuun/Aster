@@ -94,7 +94,7 @@ describe("CodexAdapter", () => {
     ]);
   });
 
-  it("maps tiered approval to Codex on-failure approval policy", async () => {
+  it("maps tiered approval to an explicit Codex approval policy", async () => {
     const { root, workspaceRoot } = await createRoots();
     const calls: Array<{ command: string; args: string[]; input?: string }> = [];
     const adapter = new CodexAdapter({
@@ -113,7 +113,30 @@ describe("CodexAdapter", () => {
       initialPrompt: "Edit auth tests"
     });
 
-    expect(calls[0].args).toContain("approval_policy=\"on-failure\"");
+    expect(calls[0].args).toContain("approval_policy=\"on-request\"");
+  });
+
+  it("can skip Codex git repository checks for temporary copy workspaces", async () => {
+    const { workspaceRoot } = await createRoots();
+    const calls: Array<{ command: string; args: string[]; input?: string }> = [];
+    const adapter = new CodexAdapter({
+      runCommand: async (command, args, options) => {
+        calls.push({ command, args, input: options?.input });
+        return { stdout: "{\"type\":\"agent_message\",\"message\":\"done\"}\n", stderr: "", exitCode: 0 };
+      }
+    });
+
+    await adapter.startSession({
+      role: "worker",
+      workspaceRoot,
+      writableRoots: [workspaceRoot],
+      approvalPolicy: "conservative",
+      sandboxMode: "workspace-write",
+      initialPrompt: "Edit docs",
+      skipGitRepoCheck: true
+    });
+
+    expect(calls[0].args).toContain("--skip-git-repo-check");
   });
 
   it("rejects relative and broad writable roots before spawning Codex", async () => {
