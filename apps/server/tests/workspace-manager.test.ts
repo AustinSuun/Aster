@@ -145,7 +145,56 @@ describe("WorkspaceManager", () => {
         })
       ).rejects.toThrow("rename failed");
 
-      expect(removedPaths).toEqual(["/repo/.aster-copy-run_1-task_docs-staging"]);
+      expect(removedPaths).toEqual([
+        "/repo/.aster-copy-run_1-task_docs-staging",
+        "/repo/.aster/workspaces/run_1-task_docs.lock"
+      ]);
+      expect(removedPaths).not.toContain("/repo/.aster/workspaces/run_1-task_docs");
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      await vi.resetModules();
+    }
+  });
+
+  it("rejects a temporary copy destination that is already being created", async () => {
+    const copiedPaths: string[] = [];
+    await vi.resetModules();
+    vi.doMock("node:fs/promises", () => ({
+      cp: async (_source: string, target: string) => {
+        copiedPaths.push(target);
+      },
+      lstat: async () => {
+        const error = new Error("missing") as NodeJS.ErrnoException;
+        error.code = "ENOENT";
+        throw error;
+      },
+      mkdir: async (path: string) => {
+        if (path === "/repo/.aster/workspaces/run_1-task_docs.lock") {
+          const error = new Error("lock exists") as NodeJS.ErrnoException;
+          error.code = "EEXIST";
+          throw error;
+        }
+      },
+      mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      rename: async () => undefined,
+      rm: async () => undefined
+    }));
+    const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
+    const manager = new MockedWorkspaceManager({
+      workspacesRoot: "/repo/.aster/workspaces",
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    try {
+      await expect(
+        manager.createTempCopy({
+          sourcePath: "/repo",
+          runId: "run_1",
+          taskId: "task_docs"
+        })
+      ).rejects.toThrow("workspace already exists");
+
+      expect(copiedPaths).toEqual([]);
     } finally {
       vi.doUnmock("node:fs/promises");
       await vi.resetModules();
