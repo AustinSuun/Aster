@@ -19,6 +19,11 @@ export class CodexAdapter implements EngineAdapter {
       throw new Error(`codex exec failed\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     }
 
+    const turnFailure = parseTurnFailure(result.stdout);
+    if (turnFailure) {
+      throw new Error(`codex exec failed\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}\nreason:\n${turnFailure}`);
+    }
+
     return {
       id: `codex_${nanoid(10)}`,
       role: normalizedInput.role,
@@ -55,13 +60,15 @@ function isPathWithin(childPath: string, parentPath: string): boolean {
 }
 
 function approvalPolicyValue(policy: ApprovalPolicy): string {
-  if (policy === "conservative") {
-    return "on-request";
+  switch (policy) {
+    case "conservative":
+    case "tiered":
+      return "on-request";
+    case "auto-low-risk":
+      return "never";
+    default:
+      throw new Error(`Unsupported approval policy: ${String(policy)}`);
   }
-  if (policy === "tiered") {
-    return "on-request";
-  }
-  return "never";
 }
 
 function codexExecArgs(input: StartSessionInput): string[] {
@@ -93,10 +100,22 @@ function parseFinalMessage(stdout: string): string {
   const lines = stdout.split("\n").filter(Boolean);
   for (const line of lines.reverse()) {
     try {
-      const event = JSON.parse(line) as { type?: string; message?: string; error?: { message?: string } };
+      const event = JSON.parse(line) as { type?: string; message?: string };
       if (event.type === "agent_message" && typeof event.message === "string") {
         return event.message;
       }
+    } catch {
+      continue;
+    }
+  }
+  return stdout.trim();
+}
+
+function parseTurnFailure(stdout: string): string | undefined {
+  const lines = stdout.split("\n").filter(Boolean);
+  for (const line of lines.reverse()) {
+    try {
+      const event = JSON.parse(line) as { type?: string; message?: string; error?: { message?: string } };
       if (event.type === "turn.failed") {
         return event.error?.message ?? event.message ?? line;
       }
@@ -104,5 +123,5 @@ function parseFinalMessage(stdout: string): string {
       continue;
     }
   }
-  return stdout.trim();
+  return undefined;
 }

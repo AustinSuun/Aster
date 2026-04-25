@@ -22,7 +22,7 @@ async function createRoots() {
 
 describe("CodexAdapter", () => {
   it("starts codex exec with workspace, sandbox, writable roots, and prompt", async () => {
-    const { root, workspaceRoot, sharedRoot } = await createRoots();
+    const { workspaceRoot, sharedRoot } = await createRoots();
     const calls: Array<{ command: string; args: string[]; input?: string }> = [];
     const adapter = new CodexAdapter({
       runCommand: async (command, args, options) => {
@@ -61,7 +61,7 @@ describe("CodexAdapter", () => {
   });
 
   it("uses explicit never approval policy for auto low risk sessions", async () => {
-    const { root, workspaceRoot, sharedRoot } = await createRoots();
+    const { workspaceRoot, sharedRoot } = await createRoots();
     const calls: Array<{ command: string; args: string[]; input?: string }> = [];
     const adapter = new CodexAdapter({
       runCommand: async (command, args, options) => {
@@ -95,7 +95,7 @@ describe("CodexAdapter", () => {
   });
 
   it("maps tiered approval to an explicit Codex approval policy", async () => {
-    const { root, workspaceRoot } = await createRoots();
+    const { workspaceRoot } = await createRoots();
     const calls: Array<{ command: string; args: string[]; input?: string }> = [];
     const adapter = new CodexAdapter({
       runCommand: async (command, args, options) => {
@@ -114,6 +114,29 @@ describe("CodexAdapter", () => {
     });
 
     expect(calls[0].args).toContain("approval_policy=\"on-request\"");
+  });
+
+  it("rejects unknown runtime approval policies before spawning Codex", async () => {
+    const { workspaceRoot } = await createRoots();
+    const calls: Array<{ command: string; args: string[]; input?: string }> = [];
+    const adapter = new CodexAdapter({
+      runCommand: async (command, args, options) => {
+        calls.push({ command, args, input: options?.input });
+        return { stdout: "{\"type\":\"agent_message\",\"message\":\"done\"}\n", stderr: "", exitCode: 0 };
+      }
+    });
+
+    await expect(
+      adapter.startSession({
+        role: "worker",
+        workspaceRoot,
+        writableRoots: [workspaceRoot],
+        approvalPolicy: "invalid-policy" as never,
+        sandboxMode: "workspace-write",
+        initialPrompt: "Edit auth tests"
+      })
+    ).rejects.toThrow("Unsupported approval policy");
+    expect(calls).toEqual([]);
   });
 
   it("can skip Codex git repository checks for temporary copy workspaces", async () => {
@@ -173,7 +196,7 @@ describe("CodexAdapter", () => {
   });
 
   it("includes stdout and stderr when Codex exits unsuccessfully", async () => {
-    const { root, workspaceRoot } = await createRoots();
+    const { workspaceRoot } = await createRoots();
     const adapter = new CodexAdapter({
       runCommand: async () => ({
         stdout: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"model failed\"}}\n",
@@ -182,7 +205,7 @@ describe("CodexAdapter", () => {
       })
     });
 
-    await expect(
+    const rejection = expect(
       adapter.startSession({
         role: "worker",
         workspaceRoot,
@@ -191,21 +214,14 @@ describe("CodexAdapter", () => {
         sandboxMode: "workspace-write",
         initialPrompt: "Edit auth tests"
       })
-    ).rejects.toThrow("stdout:");
-    await expect(
-      adapter.startSession({
-        role: "worker",
-        workspaceRoot,
-        writableRoots: [workspaceRoot],
-        approvalPolicy: "conservative",
-        sandboxMode: "workspace-write",
-        initialPrompt: "Edit auth tests"
-      })
-    ).rejects.toThrow("stderr:");
+    ).rejects;
+
+    await rejection.toThrow("stdout:");
+    await rejection.toThrow("stderr:");
   });
 
   it("parses the latest agent message and turn failures from JSONL output", async () => {
-    const { root, workspaceRoot } = await createRoots();
+    const { workspaceRoot } = await createRoots();
     const adapter = new CodexAdapter({
       runCommand: async () => ({
         stdout: [
@@ -237,15 +253,15 @@ describe("CodexAdapter", () => {
         exitCode: 0
       })
     });
-    const failedSession = await failedAdapter.startSession({
-      role: "worker",
-      workspaceRoot,
-      writableRoots: [workspaceRoot],
-      approvalPolicy: "conservative",
-      sandboxMode: "workspace-write",
-      initialPrompt: "Edit auth tests"
-    });
-
-    expect(failedSession.finalMessage).toBe("validation failed");
+    await expect(
+      failedAdapter.startSession({
+        role: "worker",
+        workspaceRoot,
+        writableRoots: [workspaceRoot],
+        approvalPolicy: "conservative",
+        sandboxMode: "workspace-write",
+        initialPrompt: "Edit auth tests"
+      })
+    ).rejects.toThrow("validation failed");
   });
 });
