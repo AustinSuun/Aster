@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceManager } from "../src/workspaces/workspace-manager";
 
 let tempDir: string | undefined;
@@ -109,5 +109,46 @@ describe("WorkspaceManager", () => {
 
     await expect(readFile(join(destination, "stale.txt"), "utf8")).resolves.toBe("old");
     await expect(readFile(join(destination, "README.md"), "utf8")).rejects.toThrow();
+  });
+
+  it("does not delete the final workspace path when staged rename fails", async () => {
+    const removedPaths: string[] = [];
+    await vi.resetModules();
+    vi.doMock("node:fs/promises", () => ({
+      cp: async () => undefined,
+      lstat: async () => {
+        const error = new Error("missing") as NodeJS.ErrnoException;
+        error.code = "ENOENT";
+        throw error;
+      },
+      mkdir: async () => undefined,
+      mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      rename: async () => {
+        throw new Error("rename failed");
+      },
+      rm: async (path: string) => {
+        removedPaths.push(path);
+      }
+    }));
+    const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
+    const manager = new MockedWorkspaceManager({
+      workspacesRoot: "/repo/.aster/workspaces",
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    try {
+      await expect(
+        manager.createTempCopy({
+          sourcePath: "/repo",
+          runId: "run_1",
+          taskId: "task_docs"
+        })
+      ).rejects.toThrow("rename failed");
+
+      expect(removedPaths).toEqual(["/repo/.aster-copy-run_1-task_docs-staging"]);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      await vi.resetModules();
+    }
   });
 });

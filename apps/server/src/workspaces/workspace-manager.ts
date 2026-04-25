@@ -94,7 +94,6 @@ export class WorkspaceManager {
       await rename(copyTarget, rootPath);
     } catch (error) {
       await rm(copyTarget, { recursive: true, force: true });
-      await rm(rootPath, { recursive: true, force: true });
       throw error;
     }
 
