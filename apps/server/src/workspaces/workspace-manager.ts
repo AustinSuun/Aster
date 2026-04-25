@@ -1,5 +1,5 @@
-import { cp, lstat, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type CommandResult = {
   stdout: string;
@@ -40,6 +40,18 @@ const acquireWorkspaceLock = async (lockPath: string, rootPath: string): Promise
       throw new Error(`workspace already exists or is being created: ${rootPath}`);
     }
     throw error;
+  }
+};
+
+const copyWorkspaceContents = async (sourceRoot: string, targetRoot: string): Promise<void> => {
+  const entries = await readdir(sourceRoot, { withFileTypes: true });
+
+  for (const entry of entries) {
+    if (entry.name === ".git" || entry.name === ".aster") {
+      continue;
+    }
+
+    await cp(join(sourceRoot, entry.name), join(targetRoot, entry.name), { recursive: true });
   }
 };
 
@@ -88,22 +100,11 @@ export class WorkspaceManager {
         throw new Error(`workspace already exists: ${rootPath}`);
       }
 
-      const stagingParent = isPathWithin(resolve(this.options.workspacesRoot), sourceRoot)
-        ? dirname(sourceRoot)
-        : resolve(this.options.workspacesRoot);
+      const stagingParent = resolve(this.options.workspacesRoot);
       await mkdir(stagingParent, { recursive: true });
       copyTarget = await mkdtemp(join(stagingParent, `.aster-copy-${id}-`));
 
-      await cp(sourceRoot, copyTarget, {
-        recursive: true,
-        filter: (source) => {
-          const resolvedSource = resolve(source);
-          return (
-            !isPathWithin(resolvedSource, join(sourceRoot, ".git")) &&
-            !isPathWithin(resolvedSource, join(sourceRoot, ".aster"))
-          );
-        }
-      });
+      await copyWorkspaceContents(sourceRoot, copyTarget);
 
       await rename(copyTarget, rootPath);
     } catch (error) {

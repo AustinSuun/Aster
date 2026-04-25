@@ -123,6 +123,7 @@ describe("WorkspaceManager", () => {
       },
       mkdir: async () => undefined,
       mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      readdir: async () => [{ name: "README.md" }],
       rename: async () => {
         throw new Error("rename failed");
       },
@@ -176,6 +177,7 @@ describe("WorkspaceManager", () => {
         }
       },
       mkdtemp: async () => "/repo/.aster-copy-run_1-task_docs-staging",
+      readdir: async () => [{ name: "README.md" }],
       rename: async () => undefined,
       rm: async () => undefined
     }));
@@ -195,6 +197,67 @@ describe("WorkspaceManager", () => {
       ).rejects.toThrow("workspace already exists");
 
       expect(copiedPaths).toEqual([]);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      await vi.resetModules();
+    }
+  });
+
+  it("stages nested temporary copies inside the workspaces root", async () => {
+    const copiedPaths: Array<[string, string]> = [];
+    const mkdirPaths: string[] = [];
+    const mkdtempPrefixes: string[] = [];
+    await vi.resetModules();
+    vi.doMock("node:fs/promises", () => ({
+      cp: async (source: string, target: string) => {
+        copiedPaths.push([source, target]);
+      },
+      lstat: async () => {
+        const error = new Error("missing") as NodeJS.ErrnoException;
+        error.code = "ENOENT";
+        throw error;
+      },
+      mkdir: async (path: string) => {
+        mkdirPaths.push(path);
+        if (path === "/parent") {
+          const error = new Error("parent is not writable") as NodeJS.ErrnoException;
+          error.code = "EACCES";
+          throw error;
+        }
+      },
+      mkdtemp: async (prefix: string) => {
+        mkdtempPrefixes.push(prefix);
+        return "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging";
+      },
+      readdir: async () => [{ name: "README.md" }, { name: ".git" }, { name: ".aster" }, { name: "src" }],
+      rename: async () => undefined,
+      rm: async () => undefined
+    }));
+    const { WorkspaceManager: MockedWorkspaceManager } = await import("../src/workspaces/workspace-manager");
+    const manager = new MockedWorkspaceManager({
+      workspacesRoot: "/parent/repo/.aster/workspaces",
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    try {
+      await expect(
+        manager.createTempCopy({
+          sourcePath: "/parent/repo",
+          runId: "run_1",
+          taskId: "task_docs"
+        })
+      ).resolves.toEqual({
+        id: "run_1-task_docs",
+        kind: "temp-copy",
+        rootPath: "/parent/repo/.aster/workspaces/run_1-task_docs"
+      });
+
+      expect(mkdirPaths).not.toContain("/parent");
+      expect(mkdtempPrefixes).toEqual(["/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-"]);
+      expect(copiedPaths).toEqual([
+        ["/parent/repo/README.md", "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging/README.md"],
+        ["/parent/repo/src", "/parent/repo/.aster/workspaces/.aster-copy-run_1-task_docs-staging/src"]
+      ]);
     } finally {
       vi.doUnmock("node:fs/promises");
       await vi.resetModules();
