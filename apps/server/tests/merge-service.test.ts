@@ -191,7 +191,7 @@ describe("MergeService", () => {
     expect(commands).toEqual([]);
   });
 
-  it("rejects unsafe artifact ids before applying the patch", async () => {
+  it("returns a reject decision for unsafe artifact ids before applying the patch", async () => {
     const root = await createTempDir();
     const commands: string[][] = [];
     const service = new MergeService({
@@ -202,13 +202,17 @@ describe("MergeService", () => {
       }) satisfies RunCommand
     });
 
-    await expect(
-      service.applyArtifact({
-        artifactId: "../artifact_1",
-        patchPath: join(root, "patch.diff"),
-        validationCommands: ["pnpm test"]
-      })
-    ).rejects.toThrow("invalid artifact id");
+    const decision = await service.applyArtifact({
+      artifactId: "../artifact_1",
+      patchPath: join(root, "patch.diff"),
+      validationCommands: ["pnpm test"]
+    });
+
+    expect(decision).toEqual({
+      artifactId: "../artifact_1",
+      decision: "reject",
+      reason: "invalid artifact id: ../artifact_1"
+    });
     expect(commands).toEqual([]);
   });
 });

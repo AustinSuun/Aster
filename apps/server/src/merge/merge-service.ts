@@ -14,10 +14,11 @@ export type ApplyArtifactInput = {
   validationCommands: string[];
 };
 
-const assertSafeArtifactId = (artifactId: string): void => {
+const artifactIdValidationError = (artifactId: string): string | undefined => {
   if (!/^[A-Za-z0-9_-]+$/.test(artifactId)) {
-    throw new Error(`invalid artifact id: ${artifactId}`);
+    return `invalid artifact id: ${artifactId}`;
   }
+  return undefined;
 };
 
 const commandOutputReason = (result: CommandResult, fallback: string): string => {
@@ -45,7 +46,14 @@ export class MergeService {
   ) {}
 
   async applyArtifact(input: ApplyArtifactInput): Promise<MergeResult> {
-    assertSafeArtifactId(input.artifactId);
+    const artifactIdError = artifactIdValidationError(input.artifactId);
+    if (artifactIdError) {
+      return {
+        artifactId: input.artifactId,
+        decision: "reject",
+        reason: artifactIdError
+      };
+    }
 
     const validationCommands: Array<{ command: string; args: string[] }> = [];
     for (const validationCommand of input.validationCommands) {
