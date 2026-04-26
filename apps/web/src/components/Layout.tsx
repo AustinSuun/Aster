@@ -32,6 +32,7 @@ export function Layout(props: {
 
             return (
               <button
+                aria-pressed={props.activeView === view.id}
                 className={props.activeView === view.id ? "active" : ""}
                 key={view.id}
                 onClick={() => props.onViewChange(view.id)}
