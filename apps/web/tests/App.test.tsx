@@ -6,19 +6,19 @@ describe("App", () => {
   it("renders the three Aster workspace views", () => {
     render(<App />);
 
-    expect(screen.getByRole("button", { name: "总览" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "运行" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "会话" })).toBeInTheDocument();
-    expect(screen.getByText("运行 #demo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "总览" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "运行" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "会话" })).toBeTruthy();
+    expect(screen.getByText("运行 #demo")).toBeTruthy();
   });
 
   it("switches between overview and conversation views", () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "总览" }));
-    expect(screen.getByText("协作席位")).toBeInTheDocument();
+    expect(screen.getByText("协作席位")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "会话" }));
-    expect(screen.getByText("输入消息")).toBeInTheDocument();
+    expect(screen.getByText("输入消息")).toBeTruthy();
   });
 });
