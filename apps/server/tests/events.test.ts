@@ -145,6 +145,93 @@ describe("JsonlEventLog", () => {
     expect(state.mergeDecisions["merge_1"].decision).toBe("apply");
   });
 
+  it("projects messages, threads, and wake requests", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_a please check the tests",
+          source: "agent",
+          channel_kind: "task",
+          visibility: "public",
+          mentions: ["worker_a"],
+          intent: "collaborate",
+          thread_id: "task:task_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.messages["msg_1"]).toMatchObject({
+      id: "msg_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      agent_id: "planner",
+      content: "@worker_a please check the tests",
+      channel_kind: "task",
+      visibility: "public",
+      mentions: ["worker_a"],
+      intent: "collaborate",
+      thread_id: "task:task_1"
+    });
+    expect(state.threads["task:task_1"]).toMatchObject({
+      id: "task:task_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      channel_kind: "task",
+      message_ids: ["msg_1"]
+    });
+    expect(state.wakeRequests["wake_1"]).toMatchObject({
+      id: "wake_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      source_message_id: "msg_1",
+      target_agent_id: "worker_a",
+      intent: "collaborate",
+      route: "management",
+      status: "pending_management"
+    });
+  });
+
   it("derives merge decisions from event type instead of payload", () => {
     const events: AsterEvent[] = [
       {
