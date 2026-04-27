@@ -45,7 +45,7 @@ const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback
 const channelKind = (value: unknown, fallback: ChannelKind = "run"): ChannelKind =>
   oneOf(value, ["dm", "task", "run", "management"], fallback);
 
-const messageSource = (value: unknown): MessageSource => oneOf(value, ["user", "agent", "manager"], "agent");
+const messageSource = (value: unknown): MessageSource => oneOf(value, ["user", "agent", "manager"], "user");
 
 const messageVisibility = (value: unknown): MessageVisibility => oneOf(value, ["public", "management"], "public");
 
@@ -55,7 +55,7 @@ const messageIntent = (value: unknown): MessageIntent =>
 const wakeIntent = (value: unknown, fallback: WakeIntent = "collaborate"): WakeIntent =>
   oneOf(value, ["collaborate", "structure_change", "task_update_request"], fallback);
 
-const wakeRoute = (value: unknown, fallback: WakeRoute = "auto"): WakeRoute =>
+const wakeRoute = (value: unknown, fallback: WakeRoute = "management"): WakeRoute =>
   oneOf(value, ["auto", "management"], fallback);
 
 const wakeStatus = (value: unknown, fallback: WakeStatus = "requested"): WakeStatus =>

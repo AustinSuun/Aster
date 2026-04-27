@@ -232,6 +232,66 @@ describe("JsonlEventLog", () => {
     });
   });
 
+  it("uses safe chat wake defaults for missing and invalid enum payload values", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        message_id: "msg_invalid_source",
+        payload: {
+          content: "invalid source",
+          source: "bot",
+          thread_id: "run:run_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:01.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        message_id: "msg_missing_source",
+        payload: {
+          content: "missing source",
+          thread_id: "run:run_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:02.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        wake_id: "wake_invalid_route",
+        payload: {
+          source_message_id: "msg_invalid_source",
+          source_channel_kind: "run",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "direct",
+          reason: "invalid route"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:03.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        wake_id: "wake_missing_route",
+        payload: {
+          source_message_id: "msg_missing_source",
+          source_channel_kind: "run",
+          target_agent_id: "worker_b",
+          intent: "collaborate",
+          reason: "missing route"
+        }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.messages["msg_invalid_source"].source).toBe("user");
+    expect(state.messages["msg_missing_source"].source).toBe("user");
+    expect(state.wakeRequests["wake_invalid_route"].route).toBe("management");
+    expect(state.wakeRequests["wake_missing_route"].route).toBe("management");
+  });
+
   it("derives merge decisions from event type instead of payload", () => {
     const events: AsterEvent[] = [
       {
