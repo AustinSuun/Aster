@@ -50,6 +50,37 @@ describe("WakeService", () => {
     ]);
   });
 
+  it("posts a chat message with mentions without wake requests", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      content: "@worker_a please keep the summary updated",
+      source: "user",
+      intent: "chat",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: [] });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_a please keep the summary updated",
+          source: "user",
+          channel_kind: "run",
+          visibility: "public",
+          mentions: ["worker_a"],
+          intent: "chat",
+          thread_id: "run:run_1"
+        }
+      }
+    ]);
+  });
+
   it("auto-approves a collaborate DM with an explicit target mention", async () => {
     const { events, service } = createService();
 
@@ -91,6 +122,36 @@ describe("WakeService", () => {
     });
   });
 
+  it("uses unique mentions in first-seen order for wake routing", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      taskId: "task_1",
+      agentId: "planner",
+      content: "@worker_b @worker_a @worker_b please coordinate",
+      source: "agent",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1", "wake_2"] });
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        mentions: ["worker_b", "worker_a"]
+      }
+    });
+    expect(events[2]).toMatchObject({
+      wake_id: "wake_1",
+      payload: { target_agent_id: "worker_b" }
+    });
+    expect(events[4]).toMatchObject({
+      wake_id: "wake_2",
+      payload: { target_agent_id: "worker_a" }
+    });
+  });
+
   it("routes task group mentions to pending management", async () => {
     const { events, service } = createService();
 
@@ -121,6 +182,82 @@ describe("WakeService", () => {
     });
   });
 
+  it("routes run-level group mentions on the run thread to pending management", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@worker_a and @reviewer check run-level coordination",
+      source: "agent",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1", "wake_2"] });
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "run",
+        thread_id: "run:run_1",
+        mentions: ["worker_a", "reviewer"]
+      }
+    });
+    expect(events[2]).toMatchObject({
+      wake_id: "wake_1",
+      payload: { target_agent_id: "worker_a", route: "management", status: "pending_management" }
+    });
+    expect(events[4]).toMatchObject({
+      wake_id: "wake_2",
+      payload: { target_agent_id: "reviewer", route: "management", status: "pending_management" }
+    });
+  });
+
+  it("uses management task thread ids for task-scoped management messages", async () => {
+    const { events, service } = createService();
+
+    await service.postMessage({
+      runId: "run_1",
+      taskId: "task_1",
+      agentId: "planner",
+      content: "@manager confirm task ownership",
+      source: "agent",
+      channelKind: "management",
+      intent: "task_update_request",
+      visibility: "management"
+    });
+
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "management",
+        thread_id: "management:task_1"
+      }
+    });
+  });
+
+  it("uses management run thread ids for run-scoped management messages", async () => {
+    const { events, service } = createService();
+
+    await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@manager confirm run ownership",
+      source: "agent",
+      channelKind: "management",
+      intent: "task_update_request",
+      visibility: "management"
+    });
+
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "management",
+        thread_id: "management:run_1"
+      }
+    });
+  });
+
   it("routes structural change messages to management", async () => {
     const { events, service } = createService();
 
@@ -140,6 +277,43 @@ describe("WakeService", () => {
         target_agent_id: "planner",
         route: "management",
         status: "pending_management"
+      }
+    });
+  });
+
+  it("routes DM wake requests only to the primary mentioned target", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@worker_a @reviewer please review the failing test",
+      source: "agent",
+      channelKind: "dm",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1"] });
+    expect(events.map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed",
+      "wake.approved"
+    ]);
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        mentions: ["worker_a", "reviewer"],
+        thread_id: "dm:run_1:planner:worker_a"
+      }
+    });
+    expect(events[2]).toMatchObject({
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        route: "auto",
+        status: "approved"
       }
     });
   });

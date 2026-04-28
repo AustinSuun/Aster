@@ -131,8 +131,9 @@ export class WakeService {
       return { messageId, wakeIds: [] };
     }
 
+    const wakeTargets = channelKind === "dm" ? mentions.slice(0, 1) : mentions;
     const wakeIds: string[] = [];
-    for (const targetAgentId of mentions) {
+    for (const targetAgentId of wakeTargets) {
       const wakeId = this.options.ids.wake();
       wakeIds.push(wakeId);
       const route = channelKind === "dm" && input.intent === "collaborate" ? "auto" : "management";
