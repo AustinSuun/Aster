@@ -70,10 +70,10 @@ const findWakeRequest = async (runId: string, wakeId: string, deps: RouteDeps): 
   return wake?.run_id === runId ? wake : undefined;
 };
 
-const wakeHasTaskUpdate = (events: AsterEvent[], wakeId: string): boolean =>
-  events.some(
+const existingWakeTaskUpdateId = (events: AsterEvent[], wakeId: string): string | undefined =>
+  events.find(
     (event) => event.type === "task.proposed" && event.payload.source_wake_id === wakeId
-  );
+  )?.task_id;
 
 const isPendingManagementWake = (wake: WakeRequestState): boolean =>
   wake.route === "management" && wake.status === "pending_management";
@@ -257,9 +257,9 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
         reply.code(409);
         return { error: "wake request cannot be converted to a task update" };
       }
-      if (wakeHasTaskUpdate(events, wake.id)) {
-        reply.code(409);
-        return { error: "wake request already has a task update" };
+      const existingTaskId = existingWakeTaskUpdateId(events, wake.id);
+      if (existingTaskId) {
+        return { ok: true, task_id: existingTaskId };
       }
       if (wake.status !== "pending_management" && wake.status !== "approved") {
         reply.code(409);

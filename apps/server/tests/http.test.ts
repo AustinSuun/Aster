@@ -563,9 +563,10 @@ describe("HTTP routes", () => {
       url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
       payload: { title: "Should not append twice" }
     });
-    expect(convertTwiceResponse.statusCode).toBe(409);
+    expect(convertTwiceResponse.statusCode).toBe(200);
     expect(convertTwiceResponse.json()).toEqual({
-      error: "wake request already has a task update"
+      ok: true,
+      task_id: "task_followup_1"
     });
     expect(
       events.filter(
@@ -605,6 +606,107 @@ describe("HTTP routes", () => {
     expect(missingContent.statusCode).toBe(400);
     expect(nonStringContent.statusCode).toBe(400);
     expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("serializes mixed wake decisions so only one terminal event wins", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_2 prepare a follow-up",
+          source: "agent",
+          channel_kind: "task",
+          visibility: "public",
+          mentions: ["worker_2"],
+          intent: "task_update_request",
+          thread_id: "task:task_1"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_race",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_race",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const [approveResponse, rejectResponse] = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: "/api/runs/run_1/wake-requests/wake_race/approve",
+        payload: { approver_agent_id: "manager_1" }
+      }),
+      app.inject({
+        method: "POST",
+        url: "/api/runs/run_1/wake-requests/wake_race/reject",
+        payload: {}
+      })
+    ]);
+
+    expect([approveResponse.statusCode, rejectResponse.statusCode].sort()).toEqual([200, 409]);
+    expect(
+      [approveResponse.json(), rejectResponse.json()].filter((body) => body.ok === true)
+    ).toEqual([{ ok: true }]);
+    expect(
+      [approveResponse.json(), rejectResponse.json()].filter((body) => body.error)
+    ).toEqual([{ error: "wake request is not pending management approval" }]);
+    expect(
+      events.filter(
+        (event) =>
+          (event.type === "wake.approved" || event.type === "wake.rejected") &&
+          event.wake_id === "wake_race"
+      )
+    ).toHaveLength(1);
 
     await app.close();
   });
@@ -810,13 +912,9 @@ describe("HTTP routes", () => {
       })
     ]);
 
-    expect([firstResponse.statusCode, secondResponse.statusCode].sort()).toEqual([200, 409]);
-    expect(
-      [firstResponse.json(), secondResponse.json()].find((body) => body.ok === true)
-    ).toEqual({ ok: true, task_id: "task_followup_1" });
-    expect(
-      [firstResponse.json(), secondResponse.json()].find((body) => body.error)
-    ).toEqual({ error: "wake request already has a task update" });
+    expect([firstResponse.statusCode, secondResponse.statusCode]).toEqual([200, 200]);
+    expect(firstResponse.json()).toEqual({ ok: true, task_id: "task_followup_1" });
+    expect(secondResponse.json()).toEqual({ ok: true, task_id: "task_followup_1" });
     expect(
       events.filter(
         (event) => event.type === "task.proposed" && event.payload.source_wake_id === "wake_convert"
