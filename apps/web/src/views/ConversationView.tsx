@@ -1,33 +1,186 @@
-import type { DemoState } from "../api";
+import {
+  Check,
+  CircleDot,
+  GitBranch,
+  GitPullRequestArrow,
+  Hash,
+  Send,
+  ShieldAlert,
+  UserRound,
+  X
+} from "lucide-react";
+import type { ChannelKind, DemoState, MessageIntent, WakeStatus } from "../api";
+
+const channelIcons: Record<ChannelKind, typeof Hash> = {
+  dm: UserRound,
+  task: CircleDot,
+  run: GitBranch,
+  management: ShieldAlert
+};
+
+const intentLabels: Record<MessageIntent, string> = {
+  chat: "仅讨论",
+  collaborate: "协作",
+  structure_change: "结构调整",
+  task_update_request: "任务变更"
+};
+
+const wakeLabels: Record<WakeStatus, string> = {
+  requested: "已请求",
+  pending_management: "待管理审批",
+  approved: "已批准",
+  rejected: "已拒绝",
+  executed: "已执行",
+  expired: "已过期"
+};
 
 export function ConversationView(props: { state: DemoState }) {
+  const activeChannel = props.state.channels.find((channel) => channel.active) ?? props.state.channels[0];
+  const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
+  const pendingWakes = props.state.wakeRequests.filter((wake) => wake.status === "pending_management");
+
   return (
     <div className="conversation-view">
+      <section className="panel conversation-rail">
+        <div className="panel-header conversation-rail__header">
+          <div>
+            <span className="eyebrow">协作频道</span>
+            <h2>协作频道</h2>
+          </div>
+          <span className="panel-count">{props.state.channels.length}</span>
+        </div>
+
+        <div className="conversation-channel-list">
+          {props.state.channels.map((channel) => {
+            const Icon = channelIcons[channel.kind];
+            const hideCountFromName = channel.kind === "dm" || channel.kind === "management";
+
+            return (
+              <button
+                aria-pressed={channel.active}
+                className={`conversation-channel ${channel.active ? "conversation-channel--active" : ""}`}
+                key={channel.id}
+                type="button"
+              >
+                <span className="conversation-channel__icon">
+                  <Icon aria-hidden="true" size={16} />
+                </span>
+                <span className="conversation-channel__body">
+                  <span className="conversation-channel__label">{channel.label}</span>
+                  <span aria-hidden="true" className="conversation-channel__kind">
+                    {channel.kind}
+                  </span>
+                </span>
+                <span
+                  aria-hidden={hideCountFromName}
+                  className="conversation-channel__count"
+                >
+                  {channel.messageCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="panel chat-panel">
         <div className="panel-header">
           <div>
-            <span className="eyebrow">worker_a</span>
+            <span className="eyebrow">会话</span>
             <h1>会话</h1>
           </div>
-          <span className="chat-context">运行 #{props.state.run.id}</span>
+          <span className="chat-context">{activeChannel?.label}</span>
         </div>
 
         <div className="message-list">
-          {props.state.messages.map((message) => (
+          {activeMessages.map((message) => (
             <article className={`message message--${message.tone}`} key={message.id}>
               <header>
                 <strong>{message.author}</strong>
                 <span>{message.time}</span>
               </header>
               <p>{message.body}</p>
+              <div className="message-meta">
+                <span className="message-chip">{intentLabels[message.intent]}</span>
+                {message.mentions.map((mention) => (
+                  <span className="message-chip message-chip--mention" key={`${message.id}-${mention}`}>
+                    @{mention}
+                  </span>
+                ))}
+                {message.wakeStatus ? (
+                  <span className="message-chip message-chip--wake">唤醒{wakeLabels[message.wakeStatus]}</span>
+                ) : null}
+              </div>
             </article>
           ))}
         </div>
 
-        <label className="composer">
-          <span>输入消息</span>
-          <textarea defaultValue={`继续围绕 ${props.state.run.id} 执行，完成后汇报测试结果。`} />
-        </label>
+        <div className="composer">
+          <label className="composer__field">
+            <span>输入消息</span>
+            <textarea defaultValue={`继续围绕 ${activeChannel?.label} 协作，完成后同步测试结果。`} />
+          </label>
+          <div className="composer__actions">
+            <label className="composer__select">
+              <span className="sr-only">消息意图</span>
+              <select defaultValue="collaborate">
+                <option value="collaborate">协作</option>
+                <option value="task_update_request">任务变更</option>
+                <option value="structure_change">结构调整</option>
+                <option value="chat">仅讨论</option>
+              </select>
+            </label>
+            <button className="composer__send" type="button">
+              <Send aria-hidden="true" size={16} />
+              发送
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel wake-panel">
+        <div className="panel-header">
+          <div>
+            <span className="eyebrow">唤醒队列</span>
+            <h2>唤醒队列</h2>
+          </div>
+          <span className="panel-count">{pendingWakes.length}</span>
+        </div>
+
+        <div className="wake-list">
+          {pendingWakes.map((wake) => (
+            <article className="wake-card" key={wake.id}>
+              <div className="wake-card__header">
+                <div>
+                  <h3>{wake.targetAgentId}</h3>
+                  <p>{wake.reason}</p>
+                </div>
+                <span className="status status-proposed">{wakeLabels[wake.status]}</span>
+              </div>
+              <div className="wake-card__meta">
+                <span className="message-chip">{intentLabels[wake.intent]}</span>
+                <span className="message-chip message-chip--mention">来源 {wake.sourceMessageId}</span>
+              </div>
+              <div className="wake-card__actions">
+                <button className="wake-action wake-action--approve" type="button">
+                  <Check aria-hidden="true" size={16} />
+                  批准唤醒 {wake.targetAgentId}
+                </button>
+                <button className="wake-action wake-action--reject" type="button">
+                  <X aria-hidden="true" size={16} />
+                  拒绝唤醒 {wake.targetAgentId}
+                </button>
+              </div>
+            </article>
+          ))}
+
+          {pendingWakes.length === 0 ? (
+            <div className="wake-empty">
+              <GitPullRequestArrow aria-hidden="true" size={18} />
+              <p>当前没有待审批的唤醒请求。</p>
+            </div>
+          ) : null}
+        </div>
       </section>
     </div>
   );
