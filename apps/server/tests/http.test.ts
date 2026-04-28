@@ -98,7 +98,7 @@ describe("HTTP routes", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ ok: true, message_id: "msg_1", wake_ids: [] });
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: [] });
     expect(events).toEqual([
       {
         ts: fixedNow,

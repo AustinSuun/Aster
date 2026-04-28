@@ -142,7 +142,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       visibility: messageVisibility(request.body.visibility)
     });
 
-    return { ok: true, message_id: result.messageId, wake_ids: result.wakeIds };
+    return { message_id: result.messageId, wake_ids: result.wakeIds };
   });
 
   app.post<{
