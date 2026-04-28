@@ -153,7 +153,7 @@ describe("HTTP routes", () => {
         type: "wake.requested",
         run_id: "run_1",
         task_id: "task_1",
-        wake_id: "wake_1",
+        wake_id: "wake_reject",
         payload: {
           source_message_id: "msg_1",
           source_channel_kind: "task",
@@ -169,7 +169,7 @@ describe("HTTP routes", () => {
         type: "wake.routed",
         run_id: "run_1",
         task_id: "task_1",
-        wake_id: "wake_1",
+        wake_id: "wake_reject",
         payload: {
           source_message_id: "msg_1",
           source_channel_kind: "task",
@@ -179,6 +179,155 @@ describe("HTTP routes", () => {
           route: "management",
           reason: "group mention requires management approval",
           status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:04.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_3",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:05.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_3",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:06.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_4",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:07.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_4",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:08.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_collaborate",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_5",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:09.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_collaborate",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_5",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:10.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approved",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_6",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:11.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approved",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_6",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:12.000Z",
+        type: "wake.approved",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approved",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_6",
+          intent: "task_update_request",
+          route: "management",
+          reason: "management approved wake request",
+          approver_agent_id: "manager_seeded"
         }
       }
     ];
@@ -237,26 +386,46 @@ describe("HTTP routes", () => {
       url: "/api/runs/run_1/wake-requests?status=pending_management"
     });
     expect(wakesResponse.statusCode).toBe(200);
-    expect(wakesResponse.json()).toEqual([
-      {
-        id: "wake_1",
-        run_id: "run_1",
-        task_id: "task_1",
-        source_message_id: "msg_1",
-        source_channel_kind: "task",
-        source_agent_id: "planner",
-        target_agent_id: "worker_2",
-        intent: "task_update_request",
-        route: "management",
-        reason: "group mention requires management approval",
-        status: "pending_management",
-        updated_at: "2026-04-24T00:00:03.000Z"
-      }
-    ]);
+    expect(wakesResponse.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "wake_reject",
+          status: "pending_management"
+        }),
+        expect.objectContaining({
+          id: "wake_approve",
+          status: "pending_management"
+        }),
+        expect.objectContaining({
+          id: "wake_convert",
+          status: "pending_management"
+        }),
+        expect.objectContaining({
+          id: "wake_collaborate",
+          status: "pending_management"
+        })
+      ])
+    );
+
+    const missingTitleResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approve/convert-task-update",
+      payload: {}
+    });
+    expect(missingTitleResponse.statusCode).toBe(400);
+    expect(missingTitleResponse.json()).toEqual({ error: "title must be a string" });
+
+    const nonStringTitleResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approve/convert-task-update",
+      payload: { title: 42 }
+    });
+    expect(nonStringTitleResponse.statusCode).toBe(400);
+    expect(nonStringTitleResponse.json()).toEqual({ error: "title must be a string" });
 
     const rejectResponse = await app.inject({
       method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_1/reject",
+      url: "/api/runs/run_1/wake-requests/wake_reject/reject",
       payload: {}
     });
     expect(rejectResponse.statusCode).toBe(200);
@@ -266,7 +435,7 @@ describe("HTTP routes", () => {
       type: "wake.rejected",
       run_id: "run_1",
       task_id: "task_1",
-      wake_id: "wake_1",
+      wake_id: "wake_reject",
       payload: {
         source_message_id: "msg_1",
         source_channel_kind: "task",
@@ -281,7 +450,7 @@ describe("HTTP routes", () => {
 
     const approveResponse = await app.inject({
       method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_1/approve",
+      url: "/api/runs/run_1/wake-requests/wake_approve/approve",
       payload: { approver_agent_id: "manager_1" }
     });
     expect(approveResponse.statusCode).toBe(200);
@@ -291,12 +460,12 @@ describe("HTTP routes", () => {
       type: "wake.approved",
       run_id: "run_1",
       task_id: "task_1",
-      wake_id: "wake_1",
+      wake_id: "wake_approve",
       payload: {
         source_message_id: "msg_1",
         source_channel_kind: "task",
         source_agent_id: "planner",
-        target_agent_id: "worker_2",
+        target_agent_id: "worker_3",
         intent: "task_update_request",
         route: "management",
         reason: "management approved wake request",
@@ -306,7 +475,7 @@ describe("HTTP routes", () => {
 
     const convertResponse = await app.inject({
       method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
       payload: {
         approver_agent_id: "manager_2",
         title: "Follow up on worker request",
@@ -322,12 +491,12 @@ describe("HTTP routes", () => {
         type: "wake.approved",
         run_id: "run_1",
         task_id: "task_1",
-        wake_id: "wake_1",
+        wake_id: "wake_convert",
         payload: {
           source_message_id: "msg_1",
           source_channel_kind: "task",
           source_agent_id: "planner",
-          target_agent_id: "worker_2",
+          target_agent_id: "worker_4",
           intent: "task_update_request",
           route: "management",
           reason: "management approved wake request",
@@ -343,27 +512,68 @@ describe("HTTP routes", () => {
           title: "Follow up on worker request",
           owner_paths: ["apps/server/src/http", "apps/server/tests"],
           validation_commands: ["pnpm --filter @aster/server test -- http.test.ts"],
-          source_wake_id: "wake_1",
+          source_wake_id: "wake_convert",
           source_message_id: "msg_1"
         }
       }
     ]);
 
-    const missingTitleResponse = await app.inject({
+    const approveNonPendingResponse = await app.inject({
       method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
+      url: "/api/runs/run_1/wake-requests/wake_approved/approve",
+      payload: { approver_agent_id: "manager_3" }
+    });
+    expect(approveNonPendingResponse.statusCode).toBe(409);
+    expect(approveNonPendingResponse.json()).toEqual({
+      error: "wake request is not pending management approval"
+    });
+
+    const rejectNonPendingResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approved/reject",
       payload: {}
     });
-    expect(missingTitleResponse.statusCode).toBe(400);
-    expect(missingTitleResponse.json()).toEqual({ error: "title must be a string" });
-
-    const nonStringTitleResponse = await app.inject({
-      method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
-      payload: { title: 42 }
+    expect(rejectNonPendingResponse.statusCode).toBe(409);
+    expect(rejectNonPendingResponse.json()).toEqual({
+      error: "wake request is not pending management approval"
     });
-    expect(nonStringTitleResponse.statusCode).toBe(400);
-    expect(nonStringTitleResponse.json()).toEqual({ error: "title must be a string" });
+
+    const convertNonPendingResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approved/convert-task-update",
+      payload: { title: "Should fail" }
+    });
+    expect(convertNonPendingResponse.statusCode).toBe(409);
+    expect(convertNonPendingResponse.json()).toEqual({
+      error: "wake request is not pending management approval"
+    });
+
+    const convertWrongIntentResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_collaborate/convert-task-update",
+      payload: { title: "Should also fail" }
+    });
+    expect(convertWrongIntentResponse.statusCode).toBe(409);
+    expect(convertWrongIntentResponse.json()).toEqual({
+      error: "wake request cannot be converted to a task update"
+    });
+
+    const convertTwiceResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: { title: "Should not append twice" }
+    });
+    expect(convertTwiceResponse.statusCode).toBe(409);
+    expect(convertTwiceResponse.json()).toEqual({
+      error: "wake request is not pending management approval"
+    });
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "task.proposed" &&
+          event.payload.source_wake_id === "wake_convert"
+        )
+    ).toHaveLength(1);
 
     await app.close();
   });

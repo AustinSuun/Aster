@@ -70,6 +70,9 @@ const findWakeRequest = async (runId: string, wakeId: string, deps: RouteDeps): 
   return wake?.run_id === runId ? wake : undefined;
 };
 
+const isPendingManagementWake = (wake: WakeRequestState): boolean =>
+  wake.route === "management" && wake.status === "pending_management";
+
 export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
   const wakeService = new WakeService({
     appendEvent: deps.appendEvent,
@@ -154,6 +157,10 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(404);
       return { error: "wake request not found" };
     }
+    if (!isPendingManagementWake(wake)) {
+      reply.code(409);
+      return { error: "wake request is not pending management approval" };
+    }
 
     const body = isRecord(request.body) ? request.body : {};
     await wakeService.approveWake({
@@ -180,6 +187,10 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(404);
       return { error: "wake request not found" };
     }
+    if (!isPendingManagementWake(wake)) {
+      reply.code(409);
+      return { error: "wake request is not pending management approval" };
+    }
 
     const body = isRecord(request.body) ? request.body : {};
     await wakeService.rejectWake({
@@ -205,6 +216,14 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (!wake) {
       reply.code(404);
       return { error: "wake request not found" };
+    }
+    if (!isPendingManagementWake(wake)) {
+      reply.code(409);
+      return { error: "wake request is not pending management approval" };
+    }
+    if (wake.intent !== "task_update_request") {
+      reply.code(409);
+      return { error: "wake request cannot be converted to a task update" };
     }
 
     const body = isRecord(request.body) ? request.body : {};
