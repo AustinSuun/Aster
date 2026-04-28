@@ -81,8 +81,10 @@ const channelKindForMessage = (input: PostMessageInput): ChannelKind => {
 
 const threadIdForMessage = (input: PostMessageInput, channelKind: ChannelKind, mentions: string[]): string => {
   const primaryTarget = mentions[0];
-  if (channelKind === "dm" && input.agentId && primaryTarget) {
-    return `dm:${input.runId}:${[input.agentId, primaryTarget].sort().join(":")}`;
+  if (channelKind === "dm" && primaryTarget) {
+    const senderToken = input.agentId ?? input.source;
+    const namespace = input.visibility === "management" ? `dm:management:${input.runId}` : `dm:${input.runId}`;
+    return `${namespace}:${[senderToken, primaryTarget].sort().join(":")}`;
   }
   if (channelKind === "task" && input.taskId) {
     return `task:${input.taskId}`;

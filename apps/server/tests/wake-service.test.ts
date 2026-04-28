@@ -122,6 +122,44 @@ describe("WakeService", () => {
     });
   });
 
+  it("uses the message source as the DM sender token when agentId is absent", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      content: "@worker_a please review the failing test",
+      source: "user",
+      channelKind: "dm",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1"] });
+    expect(events.map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed",
+      "wake.approved"
+    ]);
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "dm",
+        mentions: ["worker_a"],
+        thread_id: "dm:run_1:user:worker_a"
+      }
+    });
+    expect(events[2]).toMatchObject({
+      type: "wake.routed",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        route: "auto",
+        status: "approved"
+      }
+    });
+  });
+
   it("uses unique mentions in first-seen order for wake routing", async () => {
     const { events, service } = createService();
 
@@ -277,6 +315,45 @@ describe("WakeService", () => {
         target_agent_id: "planner",
         route: "management",
         status: "pending_management"
+      }
+    });
+  });
+
+  it("uses a distinct DM thread namespace for management-visible messages", async () => {
+    const { events, service } = createService();
+
+    await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@worker_a please review the public update",
+      source: "agent",
+      channelKind: "dm",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@worker_a please review the management update",
+      source: "agent",
+      channelKind: "dm",
+      intent: "structure_change",
+      visibility: "management"
+    });
+
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "dm",
+        thread_id: "dm:run_1:planner:worker_a"
+      }
+    });
+    expect(events[4]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        channel_kind: "dm",
+        thread_id: "dm:management:run_1:planner:worker_a"
       }
     });
   });
