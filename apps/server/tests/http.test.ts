@@ -540,7 +540,7 @@ describe("HTTP routes", () => {
 
     const convertNonPendingResponse = await app.inject({
       method: "POST",
-      url: "/api/runs/run_1/wake-requests/wake_approved/convert-task-update",
+      url: "/api/runs/run_1/wake-requests/wake_reject/convert-task-update",
       payload: { title: "Should fail" }
     });
     expect(convertNonPendingResponse.statusCode).toBe(409);
@@ -565,7 +565,7 @@ describe("HTTP routes", () => {
     });
     expect(convertTwiceResponse.statusCode).toBe(409);
     expect(convertTwiceResponse.json()).toEqual({
-      error: "wake request is not pending management approval"
+      error: "wake request already has a task update"
     });
     expect(
       events.filter(
@@ -605,6 +605,223 @@ describe("HTTP routes", () => {
     expect(missingContent.statusCode).toBe(400);
     expect(nonStringContent.statusCode).toBe(400);
     expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("recovers convert-task-update after wake approval append succeeds but task append fails", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_2 prepare a follow-up",
+          source: "agent",
+          channel_kind: "task",
+          visibility: "public",
+          mentions: ["worker_2"],
+          intent: "task_update_request",
+          thread_id: "task:task_1"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+    let shouldFailTaskAppend = true;
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        if (event.type === "task.proposed" && shouldFailTaskAppend) {
+          shouldFailTaskAppend = false;
+          throw new Error("append task failed");
+        }
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const failedResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: {
+        approver_agent_id: "manager_1",
+        title: "Follow up on worker request",
+        owner_paths: ["apps/server/src/http"],
+        validation_commands: ["pnpm --filter @aster/server test -- http.test.ts"]
+      }
+    });
+
+    expect(failedResponse.statusCode).toBe(500);
+    expect(failedResponse.json()).toMatchObject({
+      error: "Internal Server Error",
+      message: "append task failed",
+      statusCode: 500
+    });
+
+    const retryResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: {
+        approver_agent_id: "manager_1",
+        title: "Follow up on worker request",
+        owner_paths: ["apps/server/src/http"],
+        validation_commands: ["pnpm --filter @aster/server test -- http.test.ts"]
+      }
+    });
+
+    expect(retryResponse.statusCode).toBe(200);
+    expect(retryResponse.json()).toEqual({ ok: true, task_id: "task_followup_1" });
+    expect(
+      events.filter((event) => event.type === "wake.approved" && event.wake_id === "wake_convert")
+    ).toHaveLength(1);
+    expect(
+      events.filter(
+        (event) => event.type === "task.proposed" && event.payload.source_wake_id === "wake_convert"
+      )
+    ).toHaveLength(1);
+
+    await app.close();
+  });
+
+  it("serializes concurrent convert-task-update requests for the same wake", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_2 prepare a follow-up",
+          source: "agent",
+          channel_kind: "task",
+          visibility: "public",
+          mentions: ["worker_2"],
+          intent: "task_update_request",
+          thread_id: "task:task_1"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const [firstResponse, secondResponse] = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+        payload: { title: "Follow up on worker request" }
+      }),
+      app.inject({
+        method: "POST",
+        url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+        payload: { title: "Follow up on worker request" }
+      })
+    ]);
+
+    expect([firstResponse.statusCode, secondResponse.statusCode].sort()).toEqual([200, 409]);
+    expect(
+      [firstResponse.json(), secondResponse.json()].find((body) => body.ok === true)
+    ).toEqual({ ok: true, task_id: "task_followup_1" });
+    expect(
+      [firstResponse.json(), secondResponse.json()].find((body) => body.error)
+    ).toEqual({ error: "wake request already has a task update" });
+    expect(
+      events.filter(
+        (event) => event.type === "task.proposed" && event.payload.source_wake_id === "wake_convert"
+      )
+    ).toHaveLength(1);
 
     await app.close();
   });

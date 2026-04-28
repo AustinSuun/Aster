@@ -70,6 +70,11 @@ const findWakeRequest = async (runId: string, wakeId: string, deps: RouteDeps): 
   return wake?.run_id === runId ? wake : undefined;
 };
 
+const wakeHasTaskUpdate = (events: AsterEvent[], wakeId: string): boolean =>
+  events.some(
+    (event) => event.type === "task.proposed" && event.payload.source_wake_id === wakeId
+  );
+
 const isPendingManagementWake = (wake: WakeRequestState): boolean =>
   wake.route === "management" && wake.status === "pending_management";
 
@@ -82,6 +87,21 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       wake: deps.ids.wake
     }
   });
+  const wakeMutationQueue = new Map<string, Promise<unknown>>();
+
+  const serializeWakeMutation = async <T>(wakeId: string, operation: () => Promise<T>): Promise<T> => {
+    const previous = wakeMutationQueue.get(wakeId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(operation);
+    wakeMutationQueue.set(wakeId, next);
+
+    try {
+      return await next;
+    } finally {
+      if (wakeMutationQueue.get(wakeId) === next) {
+        wakeMutationQueue.delete(wakeId);
+      }
+    }
+  };
 
   app.get("/api/state", async () => projectEvents(await deps.readEvents()));
 
@@ -152,113 +172,130 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     Params: { runId: string; wakeId: string };
     Body: unknown;
   }>("/api/runs/:runId/wake-requests/:wakeId/approve", async (request, reply) => {
-    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
-    if (!wake) {
-      reply.code(404);
-      return { error: "wake request not found" };
-    }
-    if (!isPendingManagementWake(wake)) {
-      reply.code(409);
-      return { error: "wake request is not pending management approval" };
-    }
-
     const body = isRecord(request.body) ? request.body : {};
-    await wakeService.approveWake({
-      runId: request.params.runId,
-      taskId: wake.task_id,
-      wakeId: wake.id,
-      sourceMessageId: wake.source_message_id,
-      sourceChannelKind: wake.source_channel_kind,
-      sourceAgentId: wake.source_agent_id,
-      targetAgentId: wake.target_agent_id,
-      intent: wake.intent,
-      approverAgentId: optionalString(body.approver_agent_id)
-    });
+    return serializeWakeMutation(request.params.wakeId, async () => {
+      const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
+      if (!wake) {
+        reply.code(404);
+        return { error: "wake request not found" };
+      }
+      if (!isPendingManagementWake(wake)) {
+        reply.code(409);
+        return { error: "wake request is not pending management approval" };
+      }
 
-    return { ok: true };
+      await wakeService.approveWake({
+        runId: request.params.runId,
+        taskId: wake.task_id,
+        wakeId: wake.id,
+        sourceMessageId: wake.source_message_id,
+        sourceChannelKind: wake.source_channel_kind,
+        sourceAgentId: wake.source_agent_id,
+        targetAgentId: wake.target_agent_id,
+        intent: wake.intent,
+        approverAgentId: optionalString(body.approver_agent_id)
+      });
+
+      return { ok: true };
+    });
   });
 
   app.post<{
     Params: { runId: string; wakeId: string };
     Body: unknown;
   }>("/api/runs/:runId/wake-requests/:wakeId/reject", async (request, reply) => {
-    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
-    if (!wake) {
-      reply.code(404);
-      return { error: "wake request not found" };
-    }
-    if (!isPendingManagementWake(wake)) {
-      reply.code(409);
-      return { error: "wake request is not pending management approval" };
-    }
-
     const body = isRecord(request.body) ? request.body : {};
-    await wakeService.rejectWake({
-      runId: request.params.runId,
-      taskId: wake.task_id,
-      wakeId: wake.id,
-      sourceMessageId: wake.source_message_id,
-      sourceChannelKind: wake.source_channel_kind,
-      sourceAgentId: wake.source_agent_id,
-      targetAgentId: wake.target_agent_id,
-      intent: wake.intent,
-      rejectReason: optionalString(body.reject_reason) ?? "management rejected wake request"
-    });
+    return serializeWakeMutation(request.params.wakeId, async () => {
+      const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
+      if (!wake) {
+        reply.code(404);
+        return { error: "wake request not found" };
+      }
+      if (!isPendingManagementWake(wake)) {
+        reply.code(409);
+        return { error: "wake request is not pending management approval" };
+      }
 
-    return { ok: true };
+      await wakeService.rejectWake({
+        runId: request.params.runId,
+        taskId: wake.task_id,
+        wakeId: wake.id,
+        sourceMessageId: wake.source_message_id,
+        sourceChannelKind: wake.source_channel_kind,
+        sourceAgentId: wake.source_agent_id,
+        targetAgentId: wake.target_agent_id,
+        intent: wake.intent,
+        rejectReason: optionalString(body.reject_reason) ?? "management rejected wake request"
+      });
+
+      return { ok: true };
+    });
   });
 
   app.post<{
     Params: { runId: string; wakeId: string };
     Body: unknown;
   }>("/api/runs/:runId/wake-requests/:wakeId/convert-task-update", async (request, reply) => {
-    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
-    if (!wake) {
-      reply.code(404);
-      return { error: "wake request not found" };
-    }
-    if (!isPendingManagementWake(wake)) {
-      reply.code(409);
-      return { error: "wake request is not pending management approval" };
-    }
-    if (wake.intent !== "task_update_request") {
-      reply.code(409);
-      return { error: "wake request cannot be converted to a task update" };
-    }
-
     const body = isRecord(request.body) ? request.body : {};
     if (typeof body.title !== "string") {
       reply.code(400);
       return { error: "title must be a string" };
     }
-
-    await wakeService.approveWake({
-      runId: request.params.runId,
-      taskId: wake.task_id,
-      wakeId: wake.id,
-      sourceMessageId: wake.source_message_id,
-      sourceChannelKind: wake.source_channel_kind,
-      sourceAgentId: wake.source_agent_id,
-      targetAgentId: wake.target_agent_id,
-      intent: wake.intent,
-      approverAgentId: optionalString(body.approver_agent_id)
-    });
-
-    const taskId = deps.ids.task();
-    await deps.appendEvent({
-      ts: deps.now(),
-      type: "task.proposed",
-      run_id: request.params.runId,
-      task_id: taskId,
-      payload: {
-        title: body.title,
-        owner_paths: stringArray(body.owner_paths),
-        validation_commands: stringArray(body.validation_commands),
-        source_wake_id: wake.id,
-        source_message_id: wake.source_message_id
+    return serializeWakeMutation(request.params.wakeId, async () => {
+      const events = await deps.readEvents();
+      const state = projectEvents(events);
+      const wake = state.wakeRequests[request.params.wakeId];
+      if (!wake || wake.run_id !== request.params.runId) {
+        reply.code(404);
+        return { error: "wake request not found" };
       }
-    });
+      if (wake.route !== "management") {
+        reply.code(409);
+        return { error: "wake request is not pending management approval" };
+      }
+      if (wake.intent !== "task_update_request") {
+        reply.code(409);
+        return { error: "wake request cannot be converted to a task update" };
+      }
+      if (wakeHasTaskUpdate(events, wake.id)) {
+        reply.code(409);
+        return { error: "wake request already has a task update" };
+      }
+      if (wake.status !== "pending_management" && wake.status !== "approved") {
+        reply.code(409);
+        return { error: "wake request is not pending management approval" };
+      }
 
-    return { ok: true, task_id: taskId };
+      if (wake.status === "pending_management") {
+        await wakeService.approveWake({
+          runId: request.params.runId,
+          taskId: wake.task_id,
+          wakeId: wake.id,
+          sourceMessageId: wake.source_message_id,
+          sourceChannelKind: wake.source_channel_kind,
+          sourceAgentId: wake.source_agent_id,
+          targetAgentId: wake.target_agent_id,
+          intent: wake.intent,
+          approverAgentId: optionalString(body.approver_agent_id)
+        });
+      }
+
+      const taskId = deps.ids.task();
+      await deps.appendEvent({
+        ts: deps.now(),
+        type: "task.proposed",
+        run_id: request.params.runId,
+        task_id: taskId,
+        payload: {
+          title: body.title,
+          owner_paths: stringArray(body.owner_paths),
+          validation_commands: stringArray(body.validation_commands),
+          source_wake_id: wake.id,
+          source_message_id: wake.source_message_id
+        }
+      });
+
+      return { ok: true, task_id: taskId };
+    });
   });
 }
