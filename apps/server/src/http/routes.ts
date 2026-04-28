@@ -1,17 +1,35 @@
 import type { FastifyInstance } from "fastify";
 import { projectEvents } from "../events/projector";
-import type { AsterEvent } from "../events/types";
+import type {
+  AsterEvent,
+  ChannelKind,
+  MessageIntent,
+  MessageSource,
+  MessageVisibility,
+  WakeRequestState,
+  WakeStatus
+} from "../events/types";
+import { WakeService } from "../orchestration/wake-service";
 
 type RouteDeps = {
   readEvents: () => Promise<AsterEvent[]>;
   appendEvent: (event: AsterEvent) => Promise<void>;
   now: () => string;
+  ids: {
+    message: () => string;
+    wake: () => string;
+    task: () => string;
+  };
 };
 
 type MessageBody = {
   content: string;
   task_id?: unknown;
   agent_id?: unknown;
+  source?: unknown;
+  channel_kind?: unknown;
+  intent?: unknown;
+  visibility?: unknown;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -22,8 +40,83 @@ const isMessageBody = (value: unknown): value is MessageBody =>
 
 const optionalString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+
+const messageSource = (value: unknown): MessageSource =>
+  oneOf(value, ["user", "agent", "manager"], "user");
+
+const messageVisibility = (value: unknown): MessageVisibility =>
+  oneOf(value, ["public", "management"], "public");
+
+const messageIntent = (value: unknown): MessageIntent =>
+  oneOf(value, ["chat", "collaborate", "structure_change", "task_update_request"], "chat");
+
+const channelKind = (value: unknown): ChannelKind | undefined =>
+  typeof value === "string" && ["dm", "task", "run", "management"].includes(value) ? (value as ChannelKind) : undefined;
+
+const stringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const wakeStatus = (value: unknown): WakeStatus | undefined =>
+  typeof value === "string" &&
+  ["requested", "pending_management", "approved", "rejected", "executed", "expired"].includes(value)
+    ? (value as WakeStatus)
+    : undefined;
+
+const findWakeRequest = async (runId: string, wakeId: string, deps: RouteDeps): Promise<WakeRequestState | undefined> => {
+  const state = projectEvents(await deps.readEvents());
+  const wake = state.wakeRequests[wakeId];
+  return wake?.run_id === runId ? wake : undefined;
+};
+
 export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
+  const wakeService = new WakeService({
+    appendEvent: deps.appendEvent,
+    now: deps.now,
+    ids: {
+      message: deps.ids.message,
+      wake: deps.ids.wake
+    }
+  });
+
   app.get("/api/state", async () => projectEvents(await deps.readEvents()));
+
+  app.get<{
+    Params: { runId: string };
+  }>("/api/runs/:runId/channels", async (request) => {
+    const state = projectEvents(await deps.readEvents());
+    return {
+      channels: Object.values(state.threads).filter((thread) => thread.run_id === request.params.runId)
+    };
+  });
+
+  app.get<{
+    Params: { runId: string };
+    Querystring: { thread_id?: string };
+  }>("/api/runs/:runId/messages", async (request) => {
+    const state = projectEvents(await deps.readEvents());
+    return {
+      messages: Object.values(state.messages).filter(
+        (message) =>
+          message.run_id === request.params.runId &&
+          (!request.query.thread_id || message.thread_id === request.query.thread_id)
+      )
+    };
+  });
+
+  app.get<{
+    Params: { runId: string };
+    Querystring: { status?: string };
+  }>("/api/runs/:runId/wake-requests", async (request) => {
+    const state = projectEvents(await deps.readEvents());
+    const status = wakeStatus(request.query.status);
+    return {
+      wake_requests: Object.values(state.wakeRequests).filter(
+        (wake) => wake.run_id === request.params.runId && (!status || wake.status === status)
+      )
+    };
+  });
 
   app.post<{
     Params: { runId: string };
@@ -34,15 +127,115 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       return { error: "content must be a string" };
     }
 
-    await deps.appendEvent({
-      ts: deps.now(),
-      type: "message.appended",
-      run_id: request.params.runId,
-      task_id: optionalString(request.body.task_id),
-      agent_id: optionalString(request.body.agent_id),
-      payload: { content: request.body.content, source: "user" }
+    const result = await wakeService.postMessage({
+      runId: request.params.runId,
+      taskId: optionalString(request.body.task_id),
+      agentId: optionalString(request.body.agent_id),
+      content: request.body.content,
+      source: messageSource(request.body.source),
+      channelKind: channelKind(request.body.channel_kind),
+      intent: messageIntent(request.body.intent),
+      visibility: messageVisibility(request.body.visibility)
+    });
+
+    return { ok: true, message_id: result.messageId, wake_ids: result.wakeIds };
+  });
+
+  app.post<{
+    Params: { runId: string; wakeId: string };
+    Body: unknown;
+  }>("/api/runs/:runId/wake-requests/:wakeId/approve", async (request, reply) => {
+    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
+    if (!wake) {
+      reply.code(404);
+      return { error: "wake request not found" };
+    }
+
+    const body = isRecord(request.body) ? request.body : {};
+    await wakeService.approveWake({
+      runId: request.params.runId,
+      taskId: wake.task_id,
+      wakeId: wake.id,
+      sourceMessageId: wake.source_message_id,
+      sourceChannelKind: wake.source_channel_kind,
+      sourceAgentId: wake.source_agent_id,
+      targetAgentId: wake.target_agent_id,
+      intent: wake.intent,
+      approverAgentId: optionalString(body.approver_agent_id)
     });
 
     return { ok: true };
+  });
+
+  app.post<{
+    Params: { runId: string; wakeId: string };
+    Body: unknown;
+  }>("/api/runs/:runId/wake-requests/:wakeId/reject", async (request, reply) => {
+    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
+    if (!wake) {
+      reply.code(404);
+      return { error: "wake request not found" };
+    }
+
+    const body = isRecord(request.body) ? request.body : {};
+    await wakeService.rejectWake({
+      runId: request.params.runId,
+      taskId: wake.task_id,
+      wakeId: wake.id,
+      sourceMessageId: wake.source_message_id,
+      sourceChannelKind: wake.source_channel_kind,
+      sourceAgentId: wake.source_agent_id,
+      targetAgentId: wake.target_agent_id,
+      intent: wake.intent,
+      rejectReason: optionalString(body.reject_reason) ?? "rejected"
+    });
+
+    return { ok: true };
+  });
+
+  app.post<{
+    Params: { runId: string; wakeId: string };
+    Body: unknown;
+  }>("/api/runs/:runId/wake-requests/:wakeId/convert-task-update", async (request, reply) => {
+    const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
+    if (!wake) {
+      reply.code(404);
+      return { error: "wake request not found" };
+    }
+
+    const body = isRecord(request.body) ? request.body : {};
+    if (typeof body.title !== "string") {
+      reply.code(400);
+      return { error: "title must be a string" };
+    }
+
+    await wakeService.approveWake({
+      runId: request.params.runId,
+      taskId: wake.task_id,
+      wakeId: wake.id,
+      sourceMessageId: wake.source_message_id,
+      sourceChannelKind: wake.source_channel_kind,
+      sourceAgentId: wake.source_agent_id,
+      targetAgentId: wake.target_agent_id,
+      intent: wake.intent,
+      approverAgentId: optionalString(body.approver_agent_id)
+    });
+
+    const taskId = deps.ids.task();
+    await deps.appendEvent({
+      ts: deps.now(),
+      type: "task.proposed",
+      run_id: request.params.runId,
+      task_id: taskId,
+      payload: {
+        title: body.title,
+        owner_paths: stringArray(body.owner_paths),
+        validation_commands: stringArray(body.validation_commands),
+        source_wake_id: wake.id,
+        source_message_id: wake.source_message_id
+      }
+    });
+
+    return { ok: true, task_id: taskId };
   });
 }
