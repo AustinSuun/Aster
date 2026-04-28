@@ -86,9 +86,17 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     Params: { runId: string };
   }>("/api/runs/:runId/channels", async (request) => {
     const state = projectEvents(await deps.readEvents());
-    return {
-      channels: Object.values(state.threads).filter((thread) => thread.run_id === request.params.runId)
-    };
+    return Object.values(state.threads)
+      .filter((thread) => thread.run_id === request.params.runId)
+      .map((thread) => ({
+        id: thread.id,
+        run_id: thread.run_id,
+        task_id: thread.task_id,
+        channel_kind: thread.channel_kind,
+        visibility: thread.visibility,
+        message_count: thread.message_ids.length,
+        updated_at: thread.updated_at
+      }));
   });
 
   app.get<{
@@ -96,13 +104,11 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     Querystring: { thread_id?: string };
   }>("/api/runs/:runId/messages", async (request) => {
     const state = projectEvents(await deps.readEvents());
-    return {
-      messages: Object.values(state.messages).filter(
-        (message) =>
-          message.run_id === request.params.runId &&
-          (!request.query.thread_id || message.thread_id === request.query.thread_id)
-      )
-    };
+    return Object.values(state.messages).filter(
+      (message) =>
+        message.run_id === request.params.runId &&
+        (!request.query.thread_id || message.thread_id === request.query.thread_id)
+    );
   });
 
   app.get<{
@@ -111,11 +117,9 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   }>("/api/runs/:runId/wake-requests", async (request) => {
     const state = projectEvents(await deps.readEvents());
     const status = wakeStatus(request.query.status);
-    return {
-      wake_requests: Object.values(state.wakeRequests).filter(
-        (wake) => wake.run_id === request.params.runId && (!status || wake.status === status)
-      )
-    };
+    return Object.values(state.wakeRequests).filter(
+      (wake) => wake.run_id === request.params.runId && (!status || wake.status === status)
+    );
   });
 
   app.post<{
@@ -187,7 +191,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       sourceAgentId: wake.source_agent_id,
       targetAgentId: wake.target_agent_id,
       intent: wake.intent,
-      rejectReason: optionalString(body.reject_reason) ?? "rejected"
+      rejectReason: optionalString(body.reject_reason) ?? "management rejected wake request"
     });
 
     return { ok: true };

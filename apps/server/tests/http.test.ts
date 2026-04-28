@@ -197,67 +197,86 @@ describe("HTTP routes", () => {
       url: "/api/runs/run_1/channels"
     });
     expect(channelsResponse.statusCode).toBe(200);
-    expect(channelsResponse.json()).toEqual({
-      channels: [
-        {
-          id: "task:task_1",
-          run_id: "run_1",
-          task_id: "task_1",
-          channel_kind: "task",
-          visibility: "public",
-          message_ids: ["msg_1"],
-          updated_at: "2026-04-24T00:00:01.000Z"
-        }
-      ]
-    });
+    expect(channelsResponse.json()).toEqual([
+      {
+        id: "task:task_1",
+        run_id: "run_1",
+        task_id: "task_1",
+        channel_kind: "task",
+        visibility: "public",
+        message_count: 1,
+        updated_at: "2026-04-24T00:00:01.000Z"
+      }
+    ]);
 
     const messagesResponse = await app.inject({
       method: "GET",
       url: "/api/runs/run_1/messages?thread_id=task:task_1"
     });
     expect(messagesResponse.statusCode).toBe(200);
-    expect(messagesResponse.json()).toEqual({
-      messages: [
-        {
-          id: "msg_1",
-          run_id: "run_1",
-          task_id: "task_1",
-          agent_id: "planner",
-          content: "@worker_2 prepare a follow-up",
-          source: "agent",
-          channel_kind: "task",
-          visibility: "public",
-          mentions: ["worker_2"],
-          intent: "task_update_request",
-          thread_id: "task:task_1",
-          created_at: "2026-04-24T00:00:01.000Z",
-          updated_at: "2026-04-24T00:00:01.000Z"
-        }
-      ]
-    });
+    expect(messagesResponse.json()).toEqual([
+      {
+        id: "msg_1",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        content: "@worker_2 prepare a follow-up",
+        source: "agent",
+        channel_kind: "task",
+        visibility: "public",
+        mentions: ["worker_2"],
+        intent: "task_update_request",
+        thread_id: "task:task_1",
+        created_at: "2026-04-24T00:00:01.000Z",
+        updated_at: "2026-04-24T00:00:01.000Z"
+      }
+    ]);
 
     const wakesResponse = await app.inject({
       method: "GET",
       url: "/api/runs/run_1/wake-requests?status=pending_management"
     });
     expect(wakesResponse.statusCode).toBe(200);
-    expect(wakesResponse.json()).toEqual({
-      wake_requests: [
-        {
-          id: "wake_1",
-          run_id: "run_1",
-          task_id: "task_1",
-          source_message_id: "msg_1",
-          source_channel_kind: "task",
-          source_agent_id: "planner",
-          target_agent_id: "worker_2",
-          intent: "task_update_request",
-          route: "management",
-          reason: "group mention requires management approval",
-          status: "pending_management",
-          updated_at: "2026-04-24T00:00:03.000Z"
-        }
-      ]
+    expect(wakesResponse.json()).toEqual([
+      {
+        id: "wake_1",
+        run_id: "run_1",
+        task_id: "task_1",
+        source_message_id: "msg_1",
+        source_channel_kind: "task",
+        source_agent_id: "planner",
+        target_agent_id: "worker_2",
+        intent: "task_update_request",
+        route: "management",
+        reason: "group mention requires management approval",
+        status: "pending_management",
+        updated_at: "2026-04-24T00:00:03.000Z"
+      }
+    ]);
+
+    const rejectResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_1/reject",
+      payload: {}
+    });
+    expect(rejectResponse.statusCode).toBe(200);
+    expect(rejectResponse.json()).toEqual({ ok: true });
+    expect(events.at(-1)).toEqual({
+      ts: fixedNow,
+      type: "wake.rejected",
+      run_id: "run_1",
+      task_id: "task_1",
+      wake_id: "wake_1",
+      payload: {
+        source_message_id: "msg_1",
+        source_channel_kind: "task",
+        source_agent_id: "planner",
+        target_agent_id: "worker_2",
+        intent: "task_update_request",
+        route: "management",
+        reason: "management rejected wake request",
+        reject_reason: "management rejected wake request"
+      }
     });
 
     const approveResponse = await app.inject({
@@ -329,6 +348,22 @@ describe("HTTP routes", () => {
         }
       }
     ]);
+
+    const missingTitleResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
+      payload: {}
+    });
+    expect(missingTitleResponse.statusCode).toBe(400);
+    expect(missingTitleResponse.json()).toEqual({ error: "title must be a string" });
+
+    const nonStringTitleResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
+      payload: { title: 42 }
+    });
+    expect(nonStringTitleResponse.statusCode).toBe(400);
+    expect(nonStringTitleResponse.json()).toEqual({ error: "title must be a string" });
 
     await app.close();
   });
