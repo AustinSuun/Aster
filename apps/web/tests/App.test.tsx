@@ -35,7 +35,8 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "运行" }));
     expect(screen.getByText("会话影响")).toBeTruthy();
     expect(screen.getByText("最近唤醒决策")).toBeTruthy();
-    expect(screen.getByText("@worker_b")).toBeTruthy();
+    expect(screen.getByText("@reviewer")).toBeTruthy();
+    expect(screen.queryByText("@worker_b")).toBeNull();
   });
 
   it("renders the conversation workspace with channel rail and wake queue", () => {

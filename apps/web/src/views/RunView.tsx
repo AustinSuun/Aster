@@ -4,7 +4,13 @@ import { TaskTimeline } from "../components/TaskTimeline";
 
 export function RunView(props: { state: DemoState }) {
   const pendingWakes = props.state.wakeRequests.filter((wake) => wake.status === "pending_management");
-  const recentWake = props.state.wakeRequests[0];
+  const recentWake = props.state.wakeRequests.find(
+    (wake) =>
+      wake.status === "approved" ||
+      wake.status === "rejected" ||
+      wake.status === "executed" ||
+      wake.status === "expired"
+  );
 
   return (
     <div className="view-stack">
