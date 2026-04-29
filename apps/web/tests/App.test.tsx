@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { demoState } from "../src/api";
 import { App } from "../src/App";
 import { ConversationView } from "../src/views/ConversationView";
+import { RunView } from "../src/views/RunView";
 
 describe("App", () => {
   it("renders the three Aster workspace views", () => {
@@ -37,6 +38,56 @@ describe("App", () => {
     expect(screen.getByText("最近唤醒决策")).toBeTruthy();
     expect(screen.getByText("@reviewer")).toBeTruthy();
     expect(screen.queryByText("@worker_b")).toBeNull();
+  });
+
+  it("shows the last decided wake in run view across rerenders", () => {
+    const customState = {
+      ...demoState,
+      wakeRequests: [
+        {
+          ...demoState.wakeRequests[0],
+          id: "wake_pending",
+          targetAgentId: "worker_b",
+          status: "pending_management" as const
+        },
+        {
+          ...demoState.wakeRequests[1],
+          id: "wake_first_decided",
+          targetAgentId: "reviewer",
+          status: "approved" as const
+        },
+        {
+          ...demoState.wakeRequests[1],
+          id: "wake_last_decided",
+          targetAgentId: "planner",
+          status: "executed" as const
+        }
+      ]
+    };
+
+    const { rerender } = render(<RunView state={customState} />);
+
+    expect(screen.getByText("最近唤醒决策")).toBeTruthy();
+    expect(screen.getByText("@planner")).toBeTruthy();
+    expect(screen.queryByText("@reviewer")).toBeNull();
+
+    const nextState = {
+      ...customState,
+      wakeRequests: [
+        ...customState.wakeRequests,
+        {
+          ...demoState.wakeRequests[1],
+          id: "wake_latest_decided",
+          targetAgentId: "worker_a",
+          status: "rejected" as const
+        }
+      ]
+    };
+
+    rerender(<RunView state={nextState} />);
+
+    expect(screen.getByText("@worker_a")).toBeTruthy();
+    expect(screen.queryByText("@planner")).toBeNull();
   });
 
   it("renders the conversation workspace with channel rail and wake queue", () => {
