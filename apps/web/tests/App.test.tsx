@@ -81,7 +81,7 @@ describe("App", () => {
     expect((composer as HTMLTextAreaElement).value).toBe("自定义任务草稿");
   });
 
-  it("preserves local selection and wake override across stale prop rerenders", () => {
+  it("preserves local state across stale rerenders and adopts fresh prop updates", () => {
     const { rerender } = render(<ConversationView state={demoState} />);
 
     expect(screen.getByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeTruthy();
@@ -106,6 +106,27 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
     expect(screen.getByText("唤醒已批准")).toBeTruthy();
+
+    const freshState = {
+      ...nextState,
+      channels: nextState.channels.map((channel) => ({
+        ...channel,
+        active: channel.id === "management:demo"
+      })),
+      wakeRequests: nextState.wakeRequests.map((wake) => ({
+        ...wake,
+        status: "executed" as const
+      }))
+    };
+
+    rerender(<ConversationView state={freshState} />);
+
+    expect(screen.getByText("已收到唤醒申请，等待管理层对 worker_b 的协作请求做出审批。")).toBeTruthy();
+    expect(screen.queryByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
+    expect(screen.getByText("唤醒已执行")).toBeTruthy();
+    expect(screen.queryByText("唤醒已批准")).toBeNull();
   });
 
   it("approving a wake removes it from the queue and updates the related message badge", () => {

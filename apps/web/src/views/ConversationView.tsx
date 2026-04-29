@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   CircleDot,
@@ -38,6 +38,12 @@ const wakeLabels: Record<WakeStatus, string> = {
 const getActiveChannelId = (state: DemoState) =>
   state.channels.find((channel) => channel.active)?.id ?? state.channels[0]?.id ?? "";
 
+const getWakeStatusById = (wakeRequests: DemoState["wakeRequests"]) =>
+  wakeRequests.reduce<Record<string, WakeStatus>>((statuses, wake) => {
+    statuses[wake.id] = wake.status;
+    return statuses;
+  }, {});
+
 const createDraft = (channelLabel?: string) => `继续围绕 ${channelLabel ?? ""} 协作，完成后同步测试结果。`;
 
 export function ConversationView(props: { state: DemoState }) {
@@ -45,20 +51,61 @@ export function ConversationView(props: { state: DemoState }) {
   const [wakeStatusOverrides, setWakeStatusOverrides] = useState<
     Record<string, Extract<WakeStatus, "approved" | "rejected">>
   >({});
+  const previousExternalActiveChannelIdRef = useRef(getActiveChannelId(props.state));
+  const previousWakeStatusByIdRef = useRef(getWakeStatusById(props.state.wakeRequests));
   const [draftsByChannelId, setDraftsByChannelId] = useState<Record<string, string>>(() => {
     const initialChannel = props.state.channels.find((channel) => channel.id === getActiveChannelId(props.state));
     return initialChannel ? { [initialChannel.id]: createDraft(initialChannel.label) } : {};
   });
 
   useEffect(() => {
+    const nextExternalActiveChannelId = getActiveChannelId(props.state);
+    const previousExternalActiveChannelId = previousExternalActiveChannelIdRef.current;
+
     setActiveChannelId((currentActiveChannelId) => {
-      if (props.state.channels.some((channel) => channel.id === currentActiveChannelId)) {
-        return currentActiveChannelId;
+      if (!props.state.channels.some((channel) => channel.id === currentActiveChannelId)) {
+        return nextExternalActiveChannelId;
       }
 
-      return getActiveChannelId(props.state);
+      if (nextExternalActiveChannelId !== previousExternalActiveChannelId) {
+        return nextExternalActiveChannelId;
+      }
+
+      return currentActiveChannelId;
     });
+
+    previousExternalActiveChannelIdRef.current = nextExternalActiveChannelId;
   }, [props.state.channels]);
+
+  useEffect(() => {
+    const nextWakeStatusById = getWakeStatusById(props.state.wakeRequests);
+    const previousWakeStatusById = previousWakeStatusByIdRef.current;
+
+    setWakeStatusOverrides((currentOverrides) => {
+      let hasChanges = false;
+      const nextOverrides: typeof currentOverrides = {};
+
+      for (const [wakeId, statusOverride] of Object.entries(currentOverrides)) {
+        const nextWakeStatus = nextWakeStatusById[wakeId];
+
+        if (!nextWakeStatus) {
+          hasChanges = true;
+          continue;
+        }
+
+        if (previousWakeStatusById[wakeId] !== nextWakeStatus) {
+          hasChanges = true;
+          continue;
+        }
+
+        nextOverrides[wakeId] = statusOverride;
+      }
+
+      return hasChanges ? nextOverrides : currentOverrides;
+    });
+
+    previousWakeStatusByIdRef.current = nextWakeStatusById;
+  }, [props.state.wakeRequests]);
 
   const messageCountByThreadId = props.state.messages.reduce<Record<string, number>>((counts, message) => {
     counts[message.threadId] = (counts[message.threadId] ?? 0) + 1;
