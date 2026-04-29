@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   CircleDot,
@@ -35,11 +35,26 @@ const wakeLabels: Record<WakeStatus, string> = {
   expired: "已过期"
 };
 
+const getActiveChannelId = (state: DemoState) =>
+  state.channels.find((channel) => channel.active)?.id ?? state.channels[0]?.id ?? "";
+
+const createDraft = (channelLabel?: string) => `继续围绕 ${channelLabel ?? ""} 协作，完成后同步测试结果。`;
+
 export function ConversationView(props: { state: DemoState }) {
-  const [activeChannelId, setActiveChannelId] = useState(
-    () => props.state.channels.find((channel) => channel.active)?.id ?? props.state.channels[0]?.id ?? ""
-  );
+  const [activeChannelId, setActiveChannelId] = useState(() => getActiveChannelId(props.state));
   const [wakeRequests, setWakeRequests] = useState(() => props.state.wakeRequests);
+  const [draft, setDraft] = useState(() => {
+    const initialChannel = props.state.channels.find((channel) => channel.id === getActiveChannelId(props.state));
+    return createDraft(initialChannel?.label);
+  });
+
+  useEffect(() => {
+    setActiveChannelId(getActiveChannelId(props.state));
+  }, [props.state.channels]);
+
+  useEffect(() => {
+    setWakeRequests(props.state.wakeRequests);
+  }, [props.state.wakeRequests]);
 
   const messageCountByThreadId = props.state.messages.reduce<Record<string, number>>((counts, message) => {
     counts[message.threadId] = (counts[message.threadId] ?? 0) + 1;
@@ -53,6 +68,10 @@ export function ConversationView(props: { state: DemoState }) {
     props.state.channels.find((channel) => channel.id === activeChannelId) ?? props.state.channels[0];
   const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
   const pendingWakes = wakeRequests.filter((wake) => wake.status === "pending_management");
+
+  useEffect(() => {
+    setDraft(createDraft(activeChannel?.label));
+  }, [activeChannel?.id, activeChannel?.label]);
 
   const updateWakeStatus = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
     setWakeRequests((currentWakes) =>
@@ -146,7 +165,7 @@ export function ConversationView(props: { state: DemoState }) {
         <div className="composer">
           <label className="composer__field">
             <span>输入消息</span>
-            <textarea defaultValue={`继续围绕 ${activeChannel?.label} 协作，完成后同步测试结果。`} />
+            <textarea onChange={(event) => setDraft(event.target.value)} value={draft} />
           </label>
           <div className="composer__actions">
             <label className="composer__select">
