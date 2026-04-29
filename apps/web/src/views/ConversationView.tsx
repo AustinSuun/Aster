@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Check,
   CircleDot,
@@ -35,9 +36,29 @@ const wakeLabels: Record<WakeStatus, string> = {
 };
 
 export function ConversationView(props: { state: DemoState }) {
-  const activeChannel = props.state.channels.find((channel) => channel.active) ?? props.state.channels[0];
+  const [activeChannelId, setActiveChannelId] = useState(
+    () => props.state.channels.find((channel) => channel.active)?.id ?? props.state.channels[0]?.id ?? ""
+  );
+  const [wakeRequests, setWakeRequests] = useState(() => props.state.wakeRequests);
+
+  const messageCountByThreadId = props.state.messages.reduce<Record<string, number>>((counts, message) => {
+    counts[message.threadId] = (counts[message.threadId] ?? 0) + 1;
+    return counts;
+  }, {});
+  const wakeStatusByMessageId = wakeRequests.reduce<Record<string, WakeStatus>>((statuses, wake) => {
+    statuses[wake.sourceMessageId] = wake.status;
+    return statuses;
+  }, {});
+  const activeChannel =
+    props.state.channels.find((channel) => channel.id === activeChannelId) ?? props.state.channels[0];
   const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
-  const pendingWakes = props.state.wakeRequests.filter((wake) => wake.status === "pending_management");
+  const pendingWakes = wakeRequests.filter((wake) => wake.status === "pending_management");
+
+  const updateWakeStatus = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
+    setWakeRequests((currentWakes) =>
+      currentWakes.map((wake) => (wake.id === wakeId ? { ...wake, status } : wake))
+    );
+  };
 
   return (
     <div className="conversation-view">
@@ -54,12 +75,15 @@ export function ConversationView(props: { state: DemoState }) {
           {props.state.channels.map((channel) => {
             const Icon = channelIcons[channel.kind];
             const hideCountFromName = channel.kind === "dm" || channel.kind === "management";
+            const isActive = channel.id === activeChannel?.id;
+            const messageCount = messageCountByThreadId[channel.id] ?? 0;
 
             return (
               <button
-                aria-pressed={channel.active}
-                className={`conversation-channel ${channel.active ? "conversation-channel--active" : ""}`}
+                aria-pressed={isActive}
+                className={`conversation-channel ${isActive ? "conversation-channel--active" : ""}`}
                 key={channel.id}
+                onClick={() => setActiveChannelId(channel.id)}
                 type="button"
               >
                 <span className="conversation-channel__icon">
@@ -75,7 +99,7 @@ export function ConversationView(props: { state: DemoState }) {
                   aria-hidden={hideCountFromName}
                   className="conversation-channel__count"
                 >
-                  {channel.messageCount}
+                  {messageCount}
                 </span>
               </button>
             );
@@ -107,8 +131,12 @@ export function ConversationView(props: { state: DemoState }) {
                     @{mention}
                   </span>
                 ))}
-                {message.wakeStatus ? (
-                  <span className="message-chip message-chip--wake">唤醒{wakeLabels[message.wakeStatus]}</span>
+                {(wakeStatusByMessageId[message.id] ?? message.wakeStatus) ? (
+                  <span
+                    className={`message-chip message-chip--wake message-chip--wake-${wakeStatusByMessageId[message.id] ?? message.wakeStatus}`}
+                  >
+                    唤醒{wakeLabels[wakeStatusByMessageId[message.id] ?? message.wakeStatus!]}
+                  </span>
                 ) : null}
               </div>
             </article>
@@ -162,11 +190,19 @@ export function ConversationView(props: { state: DemoState }) {
                 <span className="message-chip message-chip--mention">来源 {wake.sourceMessageId}</span>
               </div>
               <div className="wake-card__actions">
-                <button className="wake-action wake-action--approve" type="button">
+                <button
+                  className="wake-action wake-action--approve"
+                  onClick={() => updateWakeStatus(wake.id, "approved")}
+                  type="button"
+                >
                   <Check aria-hidden="true" size={16} />
                   批准唤醒 {wake.targetAgentId}
                 </button>
-                <button className="wake-action wake-action--reject" type="button">
+                <button
+                  className="wake-action wake-action--reject"
+                  onClick={() => updateWakeStatus(wake.id, "rejected")}
+                  type="button"
+                >
                   <X aria-hidden="true" size={16} />
                   拒绝唤醒 {wake.targetAgentId}
                 </button>

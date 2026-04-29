@@ -713,6 +713,18 @@ p {
   color: #795c1d;
 }
 
+.message-chip--wake-approved {
+  background: #e8f1fb;
+  border-color: rgba(36, 95, 141, 0.16);
+  color: #245f8d;
+}
+
+.message-chip--wake-rejected {
+  background: #fae9e4;
+  border-color: rgba(169, 61, 45, 0.16);
+  color: #a93d2d;
+}
+
 .wake-card {
   background: var(--card-strong);
   border: 1px solid var(--line);
