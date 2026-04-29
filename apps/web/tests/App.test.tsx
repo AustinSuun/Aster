@@ -24,6 +24,20 @@ describe("App", () => {
     expect(screen.getByText("输入消息")).toBeTruthy();
   });
 
+  it("surfaces wake queue summaries in overview and run views", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "总览" }));
+    expect(screen.getByText("待处理唤醒")).toBeTruthy();
+    expect(screen.getByText("管理待办")).toBeTruthy();
+    expect(screen.getByText("1 项")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "运行" }));
+    expect(screen.getByText("会话影响")).toBeTruthy();
+    expect(screen.getByText("最近唤醒决策")).toBeTruthy();
+    expect(screen.getByText("@worker_b")).toBeTruthy();
+  });
+
   it("renders the conversation workspace with channel rail and wake queue", () => {
     render(<App />);
 
