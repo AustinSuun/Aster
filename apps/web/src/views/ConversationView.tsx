@@ -52,7 +52,10 @@ const getWakeRequestsByMessageId = (wakeRequests: DemoState["wakeRequests"]) =>
 
 const createDraft = (channelLabel?: string) => `继续围绕 ${channelLabel ?? ""} 协作，完成后同步测试结果。`;
 
-export function ConversationView(props: { state: DemoState }) {
+export function ConversationView(props: {
+  state: DemoState;
+  onWakeStatusChange?: (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => void;
+}) {
   const [activeChannelId, setActiveChannelId] = useState(() => getActiveChannelId(props.state));
   const [wakeStatusOverrides, setWakeStatusOverrides] = useState<
     Record<string, Extract<WakeStatus, "approved" | "rejected">>
@@ -84,6 +87,12 @@ export function ConversationView(props: { state: DemoState }) {
   }, [props.state.channels]);
 
   useEffect(() => {
+    if (props.onWakeStatusChange) {
+      setWakeStatusOverrides((currentOverrides) => (Object.keys(currentOverrides).length ? {} : currentOverrides));
+      previousWakeStatusByIdRef.current = getWakeStatusById(props.state.wakeRequests);
+      return;
+    }
+
     const nextWakeStatusById = getWakeStatusById(props.state.wakeRequests);
     const previousWakeStatusById = previousWakeStatusByIdRef.current;
 
@@ -111,15 +120,15 @@ export function ConversationView(props: { state: DemoState }) {
     });
 
     previousWakeStatusByIdRef.current = nextWakeStatusById;
-  }, [props.state.wakeRequests]);
+  }, [props.onWakeStatusChange, props.state.wakeRequests]);
 
   const messageCountByThreadId = props.state.messages.reduce<Record<string, number>>((counts, message) => {
     counts[message.threadId] = (counts[message.threadId] ?? 0) + 1;
     return counts;
   }, {});
-  const wakeRequests: DemoState["wakeRequests"] = props.state.wakeRequests.map((wake) => ({
+  const wakeRequests = props.state.wakeRequests.map((wake) => ({
     ...wake,
-    status: wakeStatusOverrides[wake.id] ?? wake.status
+    status: props.onWakeStatusChange ? wake.status : (wakeStatusOverrides[wake.id] ?? wake.status)
   }));
   const wakeRequestsByMessageId = getWakeRequestsByMessageId(wakeRequests);
   const activeChannel =
@@ -129,6 +138,11 @@ export function ConversationView(props: { state: DemoState }) {
   const draft = activeChannel ? (draftsByChannelId[activeChannel.id] ?? createDraft(activeChannel.label)) : "";
 
   const updateWakeStatus = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
+    if (props.onWakeStatusChange) {
+      props.onWakeStatusChange(wakeId, status);
+      return;
+    }
+
     setWakeStatusOverrides((currentOverrides) => ({ ...currentOverrides, [wakeId]: status }));
   };
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { demoState } from "../src/api";
 import { App } from "../src/App";
@@ -38,6 +38,28 @@ describe("App", () => {
     expect(screen.getByText("最近唤醒决策")).toBeTruthy();
     expect(screen.getByText("@reviewer")).toBeTruthy();
     expect(screen.queryByText("@worker_b")).toBeNull();
+  });
+
+  it("shares wake decisions across conversation, overview, and run views", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "会话" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准唤醒 worker_b" }));
+
+    expect(screen.getByText("worker_b 唤醒已批准")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "总览" }));
+    const metrics = within(screen.getByLabelText("运行指标"));
+    expect(screen.getByText("待处理唤醒")).toBeTruthy();
+    expect(metrics.getByText("0")).toBeTruthy();
+    expect(screen.getByText("管理待办")).toBeTruthy();
+    expect(screen.getByText("0 项")).toBeTruthy();
+    expect(screen.queryByText("@worker_b")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "运行" }));
+    expect(screen.getByText("最近唤醒决策")).toBeTruthy();
+    expect(screen.getByText("@worker_b")).toBeTruthy();
+    expect(screen.queryByText("@reviewer")).toBeNull();
   });
 
   it("shows the last decided wake in run view across rerenders", () => {
