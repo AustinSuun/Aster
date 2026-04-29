@@ -42,24 +42,32 @@ const createDraft = (channelLabel?: string) => `继续围绕 ${channelLabel ?? "
 
 export function ConversationView(props: { state: DemoState }) {
   const [activeChannelId, setActiveChannelId] = useState(() => getActiveChannelId(props.state));
-  const [wakeRequests, setWakeRequests] = useState(() => props.state.wakeRequests);
-  const [draft, setDraft] = useState(() => {
+  const [wakeStatusOverrides, setWakeStatusOverrides] = useState<
+    Record<string, Extract<WakeStatus, "approved" | "rejected">>
+  >({});
+  const [draftsByChannelId, setDraftsByChannelId] = useState<Record<string, string>>(() => {
     const initialChannel = props.state.channels.find((channel) => channel.id === getActiveChannelId(props.state));
-    return createDraft(initialChannel?.label);
+    return initialChannel ? { [initialChannel.id]: createDraft(initialChannel.label) } : {};
   });
 
   useEffect(() => {
-    setActiveChannelId(getActiveChannelId(props.state));
-  }, [props.state.channels]);
+    setActiveChannelId((currentActiveChannelId) => {
+      if (props.state.channels.some((channel) => channel.id === currentActiveChannelId)) {
+        return currentActiveChannelId;
+      }
 
-  useEffect(() => {
-    setWakeRequests(props.state.wakeRequests);
-  }, [props.state.wakeRequests]);
+      return getActiveChannelId(props.state);
+    });
+  }, [props.state.channels]);
 
   const messageCountByThreadId = props.state.messages.reduce<Record<string, number>>((counts, message) => {
     counts[message.threadId] = (counts[message.threadId] ?? 0) + 1;
     return counts;
   }, {});
+  const wakeRequests: DemoState["wakeRequests"] = props.state.wakeRequests.map((wake) => ({
+    ...wake,
+    status: wakeStatusOverrides[wake.id] ?? wake.status
+  }));
   const wakeStatusByMessageId = wakeRequests.reduce<Record<string, WakeStatus>>((statuses, wake) => {
     statuses[wake.sourceMessageId] = wake.status;
     return statuses;
@@ -68,15 +76,10 @@ export function ConversationView(props: { state: DemoState }) {
     props.state.channels.find((channel) => channel.id === activeChannelId) ?? props.state.channels[0];
   const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
   const pendingWakes = wakeRequests.filter((wake) => wake.status === "pending_management");
-
-  useEffect(() => {
-    setDraft(createDraft(activeChannel?.label));
-  }, [activeChannel?.id, activeChannel?.label]);
+  const draft = activeChannel ? (draftsByChannelId[activeChannel.id] ?? createDraft(activeChannel.label)) : "";
 
   const updateWakeStatus = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
-    setWakeRequests((currentWakes) =>
-      currentWakes.map((wake) => (wake.id === wakeId ? { ...wake, status } : wake))
-    );
+    setWakeStatusOverrides((currentOverrides) => ({ ...currentOverrides, [wakeId]: status }));
   };
 
   return (
@@ -165,7 +168,19 @@ export function ConversationView(props: { state: DemoState }) {
         <div className="composer">
           <label className="composer__field">
             <span>输入消息</span>
-            <textarea onChange={(event) => setDraft(event.target.value)} value={draft} />
+            <textarea
+              onChange={(event) => {
+                if (!activeChannel) {
+                  return;
+                }
+
+                setDraftsByChannelId((currentDrafts) => ({
+                  ...currentDrafts,
+                  [activeChannel.id]: event.target.value
+                }));
+              }}
+              value={draft}
+            />
           </label>
           <div className="composer__actions">
             <label className="composer__select">

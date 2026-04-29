@@ -62,38 +62,49 @@ describe("App", () => {
     expect((composer as HTMLTextAreaElement).value).toBe("继续围绕 任务 task_worker_a 协作，完成后同步测试结果。");
   });
 
-  it("resyncs conversation view local state when props change", () => {
+  it("preserves per-channel drafts when switching threads", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "会话" }));
+
+    const composer = screen.getByRole("textbox", { name: "输入消息" });
+
+    fireEvent.change(composer, { target: { value: "自定义任务草稿" } });
+    expect((composer as HTMLTextAreaElement).value).toBe("自定义任务草稿");
+
+    fireEvent.click(screen.getByRole("button", { name: "运行公共频道 1" }));
+
+    expect((composer as HTMLTextAreaElement).value).toBe("继续围绕 运行公共频道 协作，完成后同步测试结果。");
+
+    fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
+
+    expect((composer as HTMLTextAreaElement).value).toBe("自定义任务草稿");
+  });
+
+  it("preserves local selection and wake override across stale prop rerenders", () => {
     const { rerender } = render(<ConversationView state={demoState} />);
 
     expect(screen.getByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeTruthy();
-    expect((screen.getByRole("textbox", { name: "输入消息" }) as HTMLTextAreaElement).value).toBe(
-      "继续围绕 任务 task_worker_a 协作，完成后同步测试结果。"
-    );
     expect(screen.getByText("唤醒待管理审批")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "运行公共频道 1" }));
+    expect(screen.getByText("已收到。我会只修改 apps/server/src/events/，先写失败测试再实现。")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "批准唤醒 worker_b" }));
+    expect(screen.getByText("当前没有待审批的唤醒请求。")).toBeTruthy();
 
     const nextState = {
       ...demoState,
-      channels: demoState.channels.map((channel) => ({
-        ...channel,
-        active: channel.id === "run:demo"
-      })),
-      wakeRequests: demoState.wakeRequests.map((wake) => ({
-        ...wake,
-        status: "approved" as const
-      }))
+      channels: demoState.channels.map((channel) => ({ ...channel })),
+      wakeRequests: demoState.wakeRequests.map((wake) => ({ ...wake }))
     };
 
     rerender(<ConversationView state={nextState} />);
 
     expect(screen.getByText("已收到。我会只修改 apps/server/src/events/，先写失败测试再实现。")).toBeTruthy();
     expect(screen.queryByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeNull();
-    expect((screen.getByRole("textbox", { name: "输入消息" }) as HTMLTextAreaElement).value).toBe(
-      "继续围绕 运行公共频道 协作，完成后同步测试结果。"
-    );
-    expect(screen.queryByText("待管理审批")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
-
     expect(screen.getByText("唤醒已批准")).toBeTruthy();
   });
 
