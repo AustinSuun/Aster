@@ -44,6 +44,12 @@ const getWakeStatusById = (wakeRequests: DemoState["wakeRequests"]) =>
     return statuses;
   }, {});
 
+const getWakeRequestsByMessageId = (wakeRequests: DemoState["wakeRequests"]) =>
+  wakeRequests.reduce<Record<string, DemoState["wakeRequests"]>>((requestsByMessageId, wake) => {
+    requestsByMessageId[wake.sourceMessageId] = [...(requestsByMessageId[wake.sourceMessageId] ?? []), wake];
+    return requestsByMessageId;
+  }, {});
+
 const createDraft = (channelLabel?: string) => `继续围绕 ${channelLabel ?? ""} 协作，完成后同步测试结果。`;
 
 export function ConversationView(props: { state: DemoState }) {
@@ -115,10 +121,7 @@ export function ConversationView(props: { state: DemoState }) {
     ...wake,
     status: wakeStatusOverrides[wake.id] ?? wake.status
   }));
-  const wakeStatusByMessageId = wakeRequests.reduce<Record<string, WakeStatus>>((statuses, wake) => {
-    statuses[wake.sourceMessageId] = wake.status;
-    return statuses;
-  }, {});
+  const wakeRequestsByMessageId = getWakeRequestsByMessageId(wakeRequests);
   const activeChannel =
     props.state.channels.find((channel) => channel.id === activeChannelId) ?? props.state.channels[0];
   const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
@@ -200,13 +203,22 @@ export function ConversationView(props: { state: DemoState }) {
                     @{mention}
                   </span>
                 ))}
-                {(wakeStatusByMessageId[message.id] ?? message.wakeStatus) ? (
-                  <span
-                    className={`message-chip message-chip--wake message-chip--wake-${wakeStatusByMessageId[message.id] ?? message.wakeStatus}`}
-                  >
-                    唤醒{wakeLabels[wakeStatusByMessageId[message.id] ?? message.wakeStatus!]}
-                  </span>
-                ) : null}
+                {wakeRequestsByMessageId[message.id]?.length
+                  ? wakeRequestsByMessageId[message.id].map((wake) => (
+                      <span
+                        className={`message-chip message-chip--wake message-chip--wake-${wake.status}`}
+                        key={wake.id}
+                      >
+                        {wake.targetAgentId} 唤醒{wakeLabels[wake.status]}
+                      </span>
+                    ))
+                  : (message.wakeStatus ? (
+                      <span
+                        className={`message-chip message-chip--wake message-chip--wake-${message.wakeStatus}`}
+                      >
+                        唤醒{wakeLabels[message.wakeStatus]}
+                      </span>
+                    ) : null)}
               </div>
             </article>
           ))}

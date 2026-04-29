@@ -85,7 +85,8 @@ describe("App", () => {
     const { rerender } = render(<ConversationView state={demoState} />);
 
     expect(screen.getByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeTruthy();
-    expect(screen.getByText("唤醒待管理审批")).toBeTruthy();
+    expect(screen.getByText("worker_b 唤醒待管理审批")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "运行公共频道 1" }));
     expect(screen.getByText("已收到。我会只修改 apps/server/src/events/，先写失败测试再实现。")).toBeTruthy();
@@ -105,7 +106,8 @@ describe("App", () => {
     expect(screen.queryByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
-    expect(screen.getByText("唤醒已批准")).toBeTruthy();
+    expect(screen.getByText("worker_b 唤醒已批准")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
 
     const freshState = {
       ...nextState,
@@ -125,8 +127,10 @@ describe("App", () => {
     expect(screen.queryByText("请优先补齐事件日志测试，并保持文件所有权边界。")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "任务 task_worker_a 2" }));
-    expect(screen.getByText("唤醒已执行")).toBeTruthy();
-    expect(screen.queryByText("唤醒已批准")).toBeNull();
+    expect(screen.getByText("worker_b 唤醒已执行")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已执行")).toBeTruthy();
+    expect(screen.queryByText("worker_b 唤醒已批准")).toBeNull();
+    expect(screen.queryByText("reviewer 唤醒已批准")).toBeNull();
   });
 
   it("approving a wake removes it from the queue and updates the related message badge", () => {
@@ -134,12 +138,14 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "会话" }));
 
-    expect(screen.getByText("唤醒待管理审批")).toBeTruthy();
+    expect(screen.getByText("worker_b 唤醒待管理审批")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
     expect(screen.getByText("待管理审批")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "批准唤醒 worker_b" }));
 
-    expect(screen.getByText("唤醒已批准")).toBeTruthy();
+    expect(screen.getByText("worker_b 唤醒已批准")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
     expect(screen.queryByText("待管理审批")).toBeNull();
     expect(screen.getByText("当前没有待审批的唤醒请求。")).toBeTruthy();
   });
@@ -151,7 +157,17 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "拒绝唤醒 worker_b" }));
 
-    expect(screen.getByText("唤醒已拒绝")).toBeTruthy();
+    expect(screen.getByText("worker_b 唤醒已拒绝")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
     expect(screen.queryByText("待管理审批")).toBeNull();
+  });
+
+  it("renders one wake chip per wake request for the same message", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "会话" }));
+
+    expect(screen.getByText("worker_b 唤醒待管理审批")).toBeTruthy();
+    expect(screen.getByText("reviewer 唤醒已批准")).toBeTruthy();
   });
 });

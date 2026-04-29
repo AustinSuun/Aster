@@ -128,6 +128,14 @@ export const demoState: DemoState = {
       intent: "collaborate",
       reason: "群聊中明确 @worker_b，需要管理层批准唤醒。",
       sourceMessageId: "msg_3"
+    },
+    {
+      id: "wake_reviewer",
+      targetAgentId: "reviewer",
+      status: "approved",
+      intent: "collaborate",
+      reason: "reviewer 已经确认协作请求。",
+      sourceMessageId: "msg_3"
     }
   ],
   messages: [
@@ -156,10 +164,10 @@ export const demoState: DemoState = {
       threadId: "task:task_worker_a",
       author: "reviewer",
       tone: "agent",
-      body: "当前风险是投影状态与事件类型脱节。建议拉起 @worker_b 一起覆盖状态断言，并补一轮管理审批。",
+      body: "当前风险是投影状态与事件类型脱节。建议拉起 @worker_b 与 @reviewer 协同覆盖状态断言，其中 @worker_b 继续走管理审批。",
       time: "10:41",
       intent: "collaborate",
-      mentions: ["worker_b"],
+      mentions: ["worker_b", "reviewer"],
       wakeStatus: "pending_management"
     },
     {
