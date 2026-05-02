@@ -232,6 +232,15 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(400);
       return { error: "mentioned agents must exist in the run" };
     }
+    if (
+      request.body.channel_kind === "dm" &&
+      targetAgentId &&
+      mentions.length > 0 &&
+      mentions[0] !== targetAgentId
+    ) {
+      reply.code(400);
+      return { error: "target_agent_id must match the first @mention for dm messages" };
+    }
 
     const runningAgentIds = Object.values(state.agents)
       .filter((agent) => agent.run_id === request.params.runId && agent.status === "running")

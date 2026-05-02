@@ -246,6 +246,80 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("rejects dm messages when the first mention does not match target_agent_id and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer",
+        payload: {
+          role: "reviewer"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "@reviewer please coordinate with @worker_a",
+        source: "agent",
+        channel_kind: "dm",
+        target_agent_id: "worker_a",
+        intent: "collaborate",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "target_agent_id must match the first @mention for dm messages"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer",
+        payload: {
+          role: "reviewer"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
   it("rejects unknown mentioned agents and appends no events", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
