@@ -134,6 +134,7 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "会话" }));
 
+    expect(screen.getByRole("heading", { name: "管理频道" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "运行公共频道 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "任务 task_worker_a 2" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "私聊 worker_a" })).toBeTruthy();

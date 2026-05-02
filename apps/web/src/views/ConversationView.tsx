@@ -136,6 +136,8 @@ export function ConversationView(props: {
   const activeMessages = props.state.messages.filter((message) => message.threadId === activeChannel?.id);
   const pendingWakes = wakeRequests.filter((wake) => wake.status === "pending_management");
   const draft = activeChannel ? (draftsByChannelId[activeChannel.id] ?? createDraft(activeChannel.label)) : "";
+  const collaborationChannels = props.state.channels.filter((channel) => channel.kind !== "management");
+  const managementChannels = props.state.channels.filter((channel) => channel.kind === "management");
 
   const updateWakeStatus = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
     if (props.onWakeStatusChange) {
@@ -144,6 +146,39 @@ export function ConversationView(props: {
     }
 
     setWakeStatusOverrides((currentOverrides) => ({ ...currentOverrides, [wakeId]: status }));
+  };
+
+  const renderChannelButton = (channel: DemoState["channels"][number]) => {
+    const Icon = channelIcons[channel.kind];
+    const hideCountFromName = channel.kind === "dm" || channel.kind === "management";
+    const isActive = channel.id === activeChannel?.id;
+    const messageCount = messageCountByThreadId[channel.id] ?? 0;
+
+    return (
+      <button
+        aria-pressed={isActive}
+        className={`conversation-channel ${isActive ? "conversation-channel--active" : ""}`}
+        key={channel.id}
+        onClick={() => setActiveChannelId(channel.id)}
+        type="button"
+      >
+        <span className="conversation-channel__icon">
+          <Icon aria-hidden="true" size={16} />
+        </span>
+        <span className="conversation-channel__body">
+          <span className="conversation-channel__label">{channel.label}</span>
+          <span aria-hidden="true" className="conversation-channel__kind">
+            {channel.kind}
+          </span>
+        </span>
+        <span
+          aria-hidden={hideCountFromName}
+          className="conversation-channel__count"
+        >
+          {messageCount}
+        </span>
+      </button>
+    );
   };
 
   return (
@@ -157,39 +192,23 @@ export function ConversationView(props: {
           <span className="panel-count">{props.state.channels.length}</span>
         </div>
 
-        <div className="conversation-channel-list">
-          {props.state.channels.map((channel) => {
-            const Icon = channelIcons[channel.kind];
-            const hideCountFromName = channel.kind === "dm" || channel.kind === "management";
-            const isActive = channel.id === activeChannel?.id;
-            const messageCount = messageCountByThreadId[channel.id] ?? 0;
-
-            return (
-              <button
-                aria-pressed={isActive}
-                className={`conversation-channel ${isActive ? "conversation-channel--active" : ""}`}
-                key={channel.id}
-                onClick={() => setActiveChannelId(channel.id)}
-                type="button"
-              >
-                <span className="conversation-channel__icon">
-                  <Icon aria-hidden="true" size={16} />
-                </span>
-                <span className="conversation-channel__body">
-                  <span className="conversation-channel__label">{channel.label}</span>
-                  <span aria-hidden="true" className="conversation-channel__kind">
-                    {channel.kind}
-                  </span>
-                </span>
-                <span
-                  aria-hidden={hideCountFromName}
-                  className="conversation-channel__count"
-                >
-                  {messageCount}
-                </span>
-              </button>
-            );
-          })}
+        <div className="conversation-channel-groups">
+          <section className="conversation-channel-group" aria-labelledby="conversation-collaboration-heading">
+            <h3 className="conversation-channel-group__heading" id="conversation-collaboration-heading">
+              协作频道
+            </h3>
+            <div className="conversation-channel-list">
+              {collaborationChannels.map(renderChannelButton)}
+            </div>
+          </section>
+          <section className="conversation-channel-group" aria-labelledby="conversation-management-heading">
+            <h3 className="conversation-channel-group__heading" id="conversation-management-heading">
+              管理频道
+            </h3>
+            <div className="conversation-channel-list">
+              {managementChannels.map(renderChannelButton)}
+            </div>
+          </section>
         </div>
       </section>
 
