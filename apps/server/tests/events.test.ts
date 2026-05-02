@@ -346,4 +346,62 @@ describe("JsonlEventLog", () => {
     expect(state.workspaces["workspace_1"].kind).toBe("temp-copy");
     expect(state.artifacts["artifact_1"].verification_status).toBe("not_run");
   });
+
+  it("projects resumed agents as running whether or not they were previously spawned", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: { role: "reviewer" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.closed",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: {}
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.resumed",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: { role: "reviewer" }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "agent.resumed",
+        run_id: "run_2",
+        task_id: "task_2",
+        agent_id: "worker_new",
+        payload: { role: "planner" }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.agents["worker_existing"]).toMatchObject({
+      id: "worker_existing",
+      run_id: "run_1",
+      task_id: "task_1",
+      role: "reviewer",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:02.000Z"
+    });
+    expect(state.agents["worker_new"]).toMatchObject({
+      id: "worker_new",
+      run_id: "run_2",
+      task_id: "task_2",
+      role: "planner",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:03.000Z"
+    });
+  });
 });

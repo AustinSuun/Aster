@@ -246,6 +246,63 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("treats resumed agents as already running for wake rejection", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.resumed",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_2",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "@worker_2 please review the failing test",
+        source: "agent",
+        intent: "collaborate",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: ["wake_1"] });
+    expect(events.slice(1).map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed",
+      "wake.rejected"
+    ]);
+    expect(events[4]).toMatchObject({
+      type: "wake.rejected",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_2",
+        reject_reason: "already_running",
+        reason: "target agent is already running"
+      }
+    });
+
+    await app.close();
+  });
+
   it("lists channels, messages, and wake requests, and handles wake actions", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [

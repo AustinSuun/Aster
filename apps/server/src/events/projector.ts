@@ -189,6 +189,24 @@ export function projectEvents(events: AsterEvent[]): AsterState {
       }
     }
 
+    if (event.type === "agent.resumed" && event.agent_id) {
+      const agent = state.agents[event.agent_id];
+      if (agent) {
+        agent.status = "running";
+        agent.updated_at = event.ts;
+      } else {
+        state.agents[event.agent_id] = {
+          id: event.agent_id,
+          run_id: event.run_id,
+          task_id: event.task_id,
+          role: agentRole(event.payload.role),
+          engine: "codex",
+          status: "running",
+          updated_at: event.ts
+        } satisfies AgentState;
+      }
+    }
+
     if (event.type === "workspace.ready" && event.workspace_id) {
       state.workspaces[event.workspace_id] = {
         id: event.workspace_id,
