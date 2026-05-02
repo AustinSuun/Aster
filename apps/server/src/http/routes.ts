@@ -231,11 +231,16 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     const knownAgentIds = knownAgentIdsForRun(state, request.params.runId);
     const source = messageSource(request.body.source);
     const agentId = optionalString(request.body.agent_id);
+    const taskId = optionalString(request.body.task_id);
     const targetAgentId = optionalString(request.body.target_agent_id);
     const mentions = parseMentions(request.body.content);
     const explicitChannelKind = channelKind(request.body.channel_kind);
     const visibility = messageVisibility(request.body.visibility);
 
+    if (taskId !== undefined && state.tasks[taskId]?.run_id !== request.params.runId) {
+      reply.code(400);
+      return { error: "task_id must reference a task in the run" };
+    }
     if (source === "agent" && agentId === undefined) {
       reply.code(400);
       return { error: "agent_id is required when source is agent" };
@@ -284,7 +289,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
 
     const result = await wakeService.postMessage({
       runId: request.params.runId,
-      taskId: optionalString(request.body.task_id),
+      taskId,
       agentId,
       content: request.body.content,
       source,

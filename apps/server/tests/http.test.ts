@@ -75,6 +75,17 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "manager_1",
@@ -111,6 +122,17 @@ describe("HTTP routes", () => {
     expect(events).toEqual([
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "manager_1",
@@ -145,6 +167,17 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "manager_1",
@@ -184,6 +217,17 @@ describe("HTTP routes", () => {
     expect(events).toEqual([
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "manager_1",
@@ -2454,6 +2498,152 @@ describe("HTTP routes", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error });
     expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("rejects unknown task_id on message post and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        content: "post to unknown task",
+        task_id: "task_missing"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "task_id must reference a task in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects cross-run task_id on message post and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo-a" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "run.created",
+        run_id: "run_2",
+        payload: { goal: "ship worker", repo_path: "/repo-b" }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "task.proposed",
+        run_id: "run_2",
+        task_id: "task_foreign",
+        payload: {
+          title: "foreign task",
+          owner_paths: ["apps/worker"],
+          validation_commands: ["pnpm test"]
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        content: "post to foreign task",
+        task_id: "task_foreign"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "task_id must reference a task in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo-a" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "run.created",
+        run_id: "run_2",
+        payload: { goal: "ship worker", repo_path: "/repo-b" }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "task.proposed",
+        run_id: "run_2",
+        task_id: "task_foreign",
+        payload: {
+          title: "foreign task",
+          owner_paths: ["apps/worker"],
+          validation_commands: ["pnpm test"]
+        }
+      }
+    ]);
 
     await app.close();
   });
