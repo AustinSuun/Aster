@@ -77,9 +77,9 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
-        agent_id: "worker_1",
+        agent_id: "manager_1",
         payload: {
-          role: "worker"
+          role: "manager"
         }
       }
     ];
@@ -98,7 +98,7 @@ describe("HTTP routes", () => {
       url: "/api/runs/run_1/messages",
       payload: {
         task_id: "task_1",
-        agent_id: "worker_1",
+        agent_id: "manager_1",
         content: "focus on tests",
         source: "manager",
         channel_kind: "task",
@@ -114,9 +114,9 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
-        agent_id: "worker_1",
+        agent_id: "manager_1",
         payload: {
-          role: "worker"
+          role: "manager"
         }
       },
       {
@@ -124,7 +124,7 @@ describe("HTTP routes", () => {
         type: "message.appended",
         run_id: "run_1",
         task_id: "task_1",
-        agent_id: "worker_1",
+        agent_id: "manager_1",
         message_id: "msg_1",
         payload: {
           content: "focus on tests",
@@ -492,6 +492,161 @@ describe("HTTP routes", () => {
       error: "agent_id is required when source is agent"
     });
     expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("rejects manager messages without agent_id and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        content: "missing manager provenance",
+        source: "manager",
+        intent: "chat",
+        visibility: "management"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "agent_id is required when source is manager"
+    });
+    expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("rejects manager messages with non-manager agent_id and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "worker_a",
+        content: "invalid manager provenance",
+        source: "manager",
+        intent: "chat",
+        visibility: "management"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "agent_id must reference a manager agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("accepts manager messages with manager agent_id", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "manager_1",
+        content: "validated manager provenance",
+        source: "manager",
+        intent: "chat",
+        visibility: "management"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: [] });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: fixedNow,
+        type: "message.appended",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        message_id: "msg_1",
+        payload: {
+          content: "validated manager provenance",
+          source: "manager",
+          channel_kind: "management",
+          visibility: "management",
+          mentions: [],
+          intent: "chat",
+          thread_id: "management:run_1"
+        }
+      }
+    ]);
 
     await app.close();
   });

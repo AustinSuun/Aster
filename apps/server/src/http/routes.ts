@@ -238,9 +238,17 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(400);
       return { error: "agent_id is required when source is agent" };
     }
+    if (source === "manager" && agentId === undefined) {
+      reply.code(400);
+      return { error: "agent_id is required when source is manager" };
+    }
     if (agentId && !knownAgentIds.has(agentId)) {
       reply.code(400);
       return { error: "agent_id must reference an agent in the run" };
+    }
+    if (source === "manager" && agentId && !isManagerAgentForRun(state, request.params.runId, agentId)) {
+      reply.code(400);
+      return { error: "agent_id must reference a manager agent in the run" };
     }
     if (targetAgentId && !knownAgentIds.has(targetAgentId)) {
       reply.code(400);
