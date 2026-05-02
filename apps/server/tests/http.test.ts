@@ -892,6 +892,16 @@ describe("HTTP routes", () => {
       name: "channel_kind",
       payload: { content: "hello", channel_kind: "invalid_channel" },
       error: "channel_kind must be one of dm, task, run, management"
+    },
+    {
+      name: "dm target_agent_id",
+      payload: { content: "hello", channel_kind: "dm" },
+      error: "target_agent_id is required for dm messages"
+    },
+    {
+      name: "task task_id",
+      payload: { content: "hello", channel_kind: "task" },
+      error: "task_id is required for task messages"
     }
   ])("rejects invalid message $name without appending", async ({ payload, error }) => {
     const app = Fastify();
@@ -915,6 +925,32 @@ describe("HTTP routes", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error });
     expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("rejects invalid wake status filters", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/runs/run_1/wake-requests?status=not_a_status"
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "status must be one of requested, pending_management, approved, rejected, executed, expired"
+    });
 
     await app.close();
   });

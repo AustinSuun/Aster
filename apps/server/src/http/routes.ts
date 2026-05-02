@@ -154,7 +154,14 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   app.get<{
     Params: { runId: string };
     Querystring: { status?: string };
-  }>("/api/runs/:runId/wake-requests", async (request) => {
+  }>("/api/runs/:runId/wake-requests", async (request, reply) => {
+    if (request.query.status !== undefined && wakeStatus(request.query.status) === undefined) {
+      reply.code(400);
+      return {
+        error: "status must be one of requested, pending_management, approved, rejected, executed, expired"
+      };
+    }
+
     const state = projectEvents(await deps.readEvents());
     const status = wakeStatus(request.query.status);
     return Object.values(state.wakeRequests)
@@ -185,6 +192,14 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (hasOwn(request.body, "channel_kind") && !isValidChannelKind(request.body.channel_kind)) {
       reply.code(400);
       return { error: "channel_kind must be one of dm, task, run, management" };
+    }
+    if (request.body.channel_kind === "dm" && optionalString(request.body.target_agent_id) === undefined) {
+      reply.code(400);
+      return { error: "target_agent_id is required for dm messages" };
+    }
+    if (request.body.channel_kind === "task" && optionalString(request.body.task_id) === undefined) {
+      reply.code(400);
+      return { error: "task_id is required for task messages" };
     }
 
     const state = projectEvents(await deps.readEvents());
