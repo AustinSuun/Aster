@@ -703,6 +703,144 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("returns wake requests sorted by updated_at ascending", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "run.created",
+        run_id: "run_1",
+        payload: { goal: "ship HTTP API", repo_path: "/repo" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_later",
+        payload: {
+          source_message_id: "msg_2",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_later",
+        payload: {
+          source_message_id: "msg_2",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_earlier",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:04.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_earlier",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:05.000Z",
+        type: "wake.approved",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_earlier",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "management approved wake request",
+          approver_agent_id: "manager_1"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:06.000Z",
+        type: "wake.approved",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_later",
+        payload: {
+          source_message_id: "msg_2",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "management approved wake request",
+          approver_agent_id: "manager_2"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => [events[0], events[1], events[2], events[6], events[3], events[4], events[5]],
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/runs/run_1/wake-requests"
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().map((wake: { id: string; updated_at: string }) => wake.id)).toEqual([
+      "wake_earlier",
+      "wake_later"
+    ]);
+    expect(response.json().map((wake: { id: string; updated_at: string }) => wake.updated_at)).toEqual([
+      "2026-04-24T00:00:05.000Z",
+      "2026-04-24T00:00:06.000Z"
+    ]);
+
+    await app.close();
+  });
+
   it("rejects invalid message content without appending", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [];
@@ -729,6 +867,53 @@ describe("HTTP routes", () => {
 
     expect(missingContent.statusCode).toBe(400);
     expect(nonStringContent.statusCode).toBe(400);
+    expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it.each([
+    {
+      name: "intent",
+      payload: { content: "hello", intent: "invalid_intent" },
+      error: "intent must be one of chat, collaborate, structure_change, task_update_request"
+    },
+    {
+      name: "source",
+      payload: { content: "hello", source: "invalid_source" },
+      error: "source must be one of user, agent, manager"
+    },
+    {
+      name: "visibility",
+      payload: { content: "hello", visibility: "invalid_visibility" },
+      error: "visibility must be one of public, management"
+    },
+    {
+      name: "channel_kind",
+      payload: { content: "hello", channel_kind: "invalid_channel" },
+      error: "channel_kind must be one of dm, task, run, management"
+    }
+  ])("rejects invalid message $name without appending", async ({ payload, error }) => {
+    const app = Fastify();
+    const events: AsterEvent[] = [];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error });
     expect(events).toEqual([]);
 
     await app.close();

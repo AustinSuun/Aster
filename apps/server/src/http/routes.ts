@@ -36,6 +36,9 @@ type MessageBody = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const hasOwn = <T extends string>(value: Record<string, unknown>, key: T): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
 const isMessageBody = (value: unknown): value is MessageBody =>
   isRecord(value) && typeof value.content === "string";
 
@@ -55,6 +58,19 @@ const messageIntent = (value: unknown): MessageIntent =>
 
 const channelKind = (value: unknown): ChannelKind | undefined =>
   typeof value === "string" && ["dm", "task", "run", "management"].includes(value) ? (value as ChannelKind) : undefined;
+
+const isValidMessageSource = (value: unknown): value is MessageSource =>
+  typeof value === "string" && ["user", "agent", "manager"].includes(value);
+
+const isValidMessageIntent = (value: unknown): value is MessageIntent =>
+  typeof value === "string" &&
+  ["chat", "collaborate", "structure_change", "task_update_request"].includes(value);
+
+const isValidMessageVisibility = (value: unknown): value is MessageVisibility =>
+  typeof value === "string" && ["public", "management"].includes(value);
+
+const isValidChannelKind = (value: unknown): value is ChannelKind =>
+  typeof value === "string" && ["dm", "task", "run", "management"].includes(value);
 
 const stringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -141,9 +157,9 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   }>("/api/runs/:runId/wake-requests", async (request) => {
     const state = projectEvents(await deps.readEvents());
     const status = wakeStatus(request.query.status);
-    return Object.values(state.wakeRequests).filter(
-      (wake) => wake.run_id === request.params.runId && (!status || wake.status === status)
-    );
+    return Object.values(state.wakeRequests)
+      .filter((wake) => wake.run_id === request.params.runId && (!status || wake.status === status))
+      .sort((left, right) => left.updated_at.localeCompare(right.updated_at));
   });
 
   app.post<{
@@ -153,6 +169,22 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (!isMessageBody(request.body)) {
       reply.code(400);
       return { error: "content must be a string" };
+    }
+    if (hasOwn(request.body, "source") && !isValidMessageSource(request.body.source)) {
+      reply.code(400);
+      return { error: "source must be one of user, agent, manager" };
+    }
+    if (hasOwn(request.body, "intent") && !isValidMessageIntent(request.body.intent)) {
+      reply.code(400);
+      return { error: "intent must be one of chat, collaborate, structure_change, task_update_request" };
+    }
+    if (hasOwn(request.body, "visibility") && !isValidMessageVisibility(request.body.visibility)) {
+      reply.code(400);
+      return { error: "visibility must be one of public, management" };
+    }
+    if (hasOwn(request.body, "channel_kind") && !isValidChannelKind(request.body.channel_kind)) {
+      reply.code(400);
+      return { error: "channel_kind must be one of dm, task, run, management" };
     }
 
     const state = projectEvents(await deps.readEvents());
