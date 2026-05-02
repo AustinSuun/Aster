@@ -59,6 +59,19 @@ const messageIntent = (value: unknown): MessageIntent =>
 const channelKind = (value: unknown): ChannelKind | undefined =>
   typeof value === "string" && ["dm", "task", "run", "management"].includes(value) ? (value as ChannelKind) : undefined;
 
+const mentionPattern = /@([A-Za-z0-9_-]+)/g;
+
+const parseMentions = (content: string): string[] => {
+  const mentions: string[] = [];
+  for (const match of content.matchAll(mentionPattern)) {
+    const mention = match[1];
+    if (mention && !mentions.includes(mention)) {
+      mentions.push(mention);
+    }
+  }
+  return mentions;
+};
+
 const isValidMessageSource = (value: unknown): value is MessageSource =>
   typeof value === "string" && ["user", "agent", "manager"].includes(value);
 
@@ -203,6 +216,23 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     }
 
     const state = projectEvents(await deps.readEvents());
+    const knownAgentIds = new Set(
+      Object.values(state.agents)
+        .filter((agent) => agent.run_id === request.params.runId)
+        .map((agent) => agent.id)
+    );
+    const targetAgentId = optionalString(request.body.target_agent_id);
+    const mentions = parseMentions(request.body.content);
+
+    if (targetAgentId && !knownAgentIds.has(targetAgentId)) {
+      reply.code(400);
+      return { error: "target_agent_id must reference an agent in the run" };
+    }
+    if (mentions.some((mention) => !knownAgentIds.has(mention))) {
+      reply.code(400);
+      return { error: "mentioned agents must exist in the run" };
+    }
+
     const runningAgentIds = Object.values(state.agents)
       .filter((agent) => agent.run_id === request.params.runId && agent.status === "running")
       .map((agent) => agent.id);
@@ -214,7 +244,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       content: request.body.content,
       source: messageSource(request.body.source),
       channelKind: channelKind(request.body.channel_kind),
-      targetAgentId: optionalString(request.body.target_agent_id),
+      targetAgentId,
       runningAgentIds,
       intent: messageIntent(request.body.intent),
       visibility: messageVisibility(request.body.visibility)

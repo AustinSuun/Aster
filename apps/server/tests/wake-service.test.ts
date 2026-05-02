@@ -480,6 +480,38 @@ describe("WakeService", () => {
     });
   });
 
+  it("keeps the explicit DM target as the thread identity when another agent is mentioned first", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@reviewer please pull in @worker_a after you look",
+      source: "agent",
+      channelKind: "dm",
+      targetAgentId: "worker_a",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1"] });
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      payload: {
+        mentions: ["reviewer", "worker_a"],
+        thread_id: "dm:run_1:planner:worker_a"
+      }
+    });
+    expect(events[2]).toMatchObject({
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "reviewer",
+        route: "auto",
+        status: "approved"
+      }
+    });
+  });
+
   it("approves and rejects pending wake requests with explicit events", async () => {
     const { events, service } = createService();
 

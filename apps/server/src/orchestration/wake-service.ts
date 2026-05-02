@@ -82,7 +82,7 @@ const channelKindForMessage = (input: PostMessageInput): ChannelKind => {
 };
 
 const threadIdForMessage = (input: PostMessageInput, channelKind: ChannelKind, mentions: string[]): string => {
-  const primaryTarget = mentions[0] ?? input.targetAgentId;
+  const primaryTarget = channelKind === "dm" ? input.targetAgentId ?? mentions[0] : mentions[0] ?? input.targetAgentId;
   if (channelKind === "dm" && primaryTarget) {
     const senderToken = input.agentId ?? input.source;
     const namespace = input.visibility === "management" ? `dm:management:${input.runId}` : `dm:${input.runId}`;
