@@ -101,7 +101,6 @@ describe("HTTP routes", () => {
         agent_id: "manager_1",
         content: "focus on tests",
         source: "manager",
-        channel_kind: "task",
         intent: "task_update_request",
         visibility: "management"
       }
@@ -129,11 +128,67 @@ describe("HTTP routes", () => {
         payload: {
           content: "focus on tests",
           source: "manager",
-          channel_kind: "task",
+          channel_kind: "management",
           visibility: "management",
           mentions: [],
           intent: "task_update_request",
-          thread_id: "task:task_1"
+          thread_id: "management:task_1"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects management visibility when channel_kind is explicitly non-management", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        task_id: "task_1",
+        agent_id: "manager_1",
+        content: "keep this in the manager lane",
+        source: "manager",
+        channel_kind: "task",
+        intent: "task_update_request",
+        visibility: "management"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "management visibility requires channel_kind management"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
         }
       }
     ]);
@@ -347,7 +402,7 @@ describe("HTTP routes", () => {
       url: "/api/runs/run_1/messages",
       payload: {
         agent_id: "planner",
-        content: "@reviewer please coordinate with @worker_a",
+        content: "@reviewer please coordinate on this",
         source: "agent",
         channel_kind: "dm",
         target_agent_id: "worker_a",
@@ -359,6 +414,98 @@ describe("HTTP routes", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({
       error: "target_agent_id must match the first @mention for dm messages"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer",
+        payload: {
+          role: "reviewer"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects dm messages with more than one mention and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer",
+        payload: {
+          role: "reviewer"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "@worker_a sync with @reviewer",
+        source: "agent",
+        channel_kind: "dm",
+        target_agent_id: "worker_a",
+        intent: "collaborate",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "dm messages may mention at most one agent"
     });
     expect(events).toEqual([
       {
@@ -1326,6 +1473,137 @@ describe("HTTP routes", () => {
           event.type === "task.proposed" &&
           event.payload.source_wake_id === "wake_convert"
         )
+    ).toHaveLength(1);
+
+    await app.close();
+  });
+
+  it("does not reuse a task conversion from another run with the same source_wake_id", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-23T23:59:57.000Z",
+        type: "task.proposed",
+        run_id: "run_other",
+        task_id: "task_foreign",
+        payload: {
+          title: "Foreign wake conversion",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"],
+          source_wake_id: "wake_1",
+          source_message_id: "msg_foreign"
+        }
+      },
+      {
+        ts: "2026-04-23T23:59:58.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      },
+      {
+        ts: "2026-04-23T23:59:59.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: { role: "planner" }
+      },
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_1/convert-task-update",
+      payload: {
+        approver_agent_id: "manager_1",
+        title: "Current run follow-up",
+        owner_paths: ["apps/server/src/http", "apps/server/tests"],
+        validation_commands: ["pnpm --filter @aster/server test -- http.test.ts"]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, task_id: "task_followup_1" });
+    expect(events.slice(-2)).toEqual([
+      {
+        ts: fixedNow,
+        type: "wake.approved",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "management approved wake request",
+          approver_agent_id: "manager_1"
+        }
+      },
+      {
+        ts: fixedNow,
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_followup_1",
+        payload: {
+          title: "Current run follow-up",
+          owner_paths: ["apps/server/src/http", "apps/server/tests"],
+          validation_commands: ["pnpm --filter @aster/server test -- http.test.ts"],
+          source_wake_id: "wake_1",
+          source_message_id: "msg_1"
+        }
+      }
+    ]);
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "task.proposed" &&
+          event.payload.source_wake_id === "wake_1" &&
+          event.run_id === "run_1"
+      )
     ).toHaveLength(1);
 
     await app.close();

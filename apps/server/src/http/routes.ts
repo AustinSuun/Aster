@@ -100,9 +100,9 @@ const findWakeRequest = async (runId: string, wakeId: string, deps: RouteDeps): 
   return wake?.run_id === runId ? wake : undefined;
 };
 
-const existingWakeTaskUpdateId = (events: AsterEvent[], wakeId: string): string | undefined =>
+const existingWakeTaskUpdateId = (events: AsterEvent[], runId: string, wakeId: string): string | undefined =>
   events.find(
-    (event) => event.type === "task.proposed" && event.payload.source_wake_id === wakeId
+    (event) => event.type === "task.proposed" && event.run_id === runId && event.payload.source_wake_id === wakeId
   )?.task_id;
 
 const isPendingManagementWake = (wake: WakeRequestState): boolean =>
@@ -233,6 +233,8 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     const agentId = optionalString(request.body.agent_id);
     const targetAgentId = optionalString(request.body.target_agent_id);
     const mentions = parseMentions(request.body.content);
+    const explicitChannelKind = channelKind(request.body.channel_kind);
+    const visibility = messageVisibility(request.body.visibility);
 
     if (source === "agent" && agentId === undefined) {
       reply.code(400);
@@ -254,9 +256,17 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(400);
       return { error: "target_agent_id must reference an agent in the run" };
     }
+    if (visibility === "management" && explicitChannelKind !== undefined && explicitChannelKind !== "management") {
+      reply.code(400);
+      return { error: "management visibility requires channel_kind management" };
+    }
     if (mentions.some((mention) => !knownAgentIds.has(mention))) {
       reply.code(400);
       return { error: "mentioned agents must exist in the run" };
+    }
+    if (request.body.channel_kind === "dm" && mentions.length > 1) {
+      reply.code(400);
+      return { error: "dm messages may mention at most one agent" };
     }
     if (
       request.body.channel_kind === "dm" &&
@@ -278,11 +288,11 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       agentId,
       content: request.body.content,
       source,
-      channelKind: channelKind(request.body.channel_kind),
+      channelKind: explicitChannelKind,
       targetAgentId,
       runningAgentIds,
       intent: messageIntent(request.body.intent),
-      visibility: messageVisibility(request.body.visibility)
+      visibility
     });
 
     return { message_id: result.messageId, wake_ids: result.wakeIds };
@@ -396,7 +406,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
         reply.code(409);
         return { error: "wake request cannot be converted to a task update" };
       }
-      const existingTaskId = existingWakeTaskUpdateId(events, wake.id);
+      const existingTaskId = existingWakeTaskUpdateId(events, request.params.runId, wake.id);
       if (existingTaskId) {
         return { ok: true, task_id: existingTaskId };
       }
