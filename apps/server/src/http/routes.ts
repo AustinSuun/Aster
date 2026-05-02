@@ -249,6 +249,10 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       reply.code(400);
       return { error: "agent_id is required when source is manager" };
     }
+    if (source === "user" && agentId !== undefined) {
+      reply.code(400);
+      return { error: "agent_id is not allowed when source is user" };
+    }
     if (agentId && !knownAgentIds.has(agentId)) {
       reply.code(400);
       return { error: "agent_id must reference an agent in the run" };
@@ -264,6 +268,10 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (visibility === "management" && explicitChannelKind !== undefined && explicitChannelKind !== "management") {
       reply.code(400);
       return { error: "management visibility requires channel_kind management" };
+    }
+    if (explicitChannelKind === "management" && visibility !== "management") {
+      reply.code(400);
+      return { error: "management channel_kind requires management visibility" };
     }
     if (mentions.some((mention) => !knownAgentIds.has(mention))) {
       reply.code(400);

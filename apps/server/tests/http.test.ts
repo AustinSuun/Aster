@@ -240,6 +240,137 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("rejects user messages that include agent_id and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "worker_1",
+        content: "spoofed sender",
+        source: "user",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "agent_id is not allowed when source is user"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects management channel_kind with public visibility and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        task_id: "task_1",
+        agent_id: "manager_1",
+        content: "manager-only thread leaked public",
+        source: "manager",
+        channel_kind: "management",
+        intent: "task_update_request",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "management channel_kind requires management visibility"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "task.proposed",
+        run_id: "run_1",
+        task_id: "task_1",
+        payload: {
+          title: "existing task",
+          owner_paths: ["apps/server/src/http"],
+          validation_commands: ["pnpm test"]
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
   it("accepts target_agent_id for DM context-only replies without creating wakes", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
