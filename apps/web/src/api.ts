@@ -4,7 +4,7 @@ export type TaskStatus = "proposed" | "approved" | "dispatched" | "completed" | 
 
 export type AgentStatus = "running" | "closed" | "interrupted";
 
-export type AgentRole = "planner" | "reviewer" | "worker";
+export type AgentRole = "planner" | "reviewer" | "worker" | "manager";
 
 export type ChannelKind = "dm" | "task" | "run" | "management";
 

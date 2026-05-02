@@ -148,7 +148,9 @@ export class WakeService {
         ? [input.targetAgentId]
         : []
       : channelKind === "dm"
-        ? mentions.slice(0, 1)
+        ? (input.targetAgentId ?? mentions[0])
+          ? [input.targetAgentId ?? mentions[0]]
+          : []
         : mentions;
     const wakeIds: string[] = [];
     for (const targetAgentId of wakeTargets) {

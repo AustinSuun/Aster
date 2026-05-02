@@ -532,7 +532,7 @@ describe("WakeService", () => {
     });
   });
 
-  it("keeps the explicit DM target as the thread identity when another agent is mentioned first", async () => {
+  it("uses the explicit DM target for both thread identity and wake routing when another agent is mentioned first", async () => {
     const { events, service } = createService();
 
     const result = await service.postMessage({
@@ -557,7 +557,7 @@ describe("WakeService", () => {
     expect(events[2]).toMatchObject({
       wake_id: "wake_1",
       payload: {
-        target_agent_id: "reviewer",
+        target_agent_id: "worker_a",
         route: "auto",
         status: "approved"
       }
