@@ -72,7 +72,17 @@ describe("HTTP routes", () => {
 
   it("posts structured messages through WakeService", async () => {
     const app = Fastify();
-    const events: AsterEvent[] = [];
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
 
     await registerRoutes(app, {
       readEvents: async () => events,
@@ -101,6 +111,15 @@ describe("HTTP routes", () => {
     expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: [] });
     expect(events).toEqual([
       {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
         ts: fixedNow,
         type: "message.appended",
         run_id: "run_1",
@@ -127,6 +146,15 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "worker_a",
@@ -166,6 +194,15 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
         agent_id: "worker_a",
         payload: {
           role: "worker"
@@ -197,6 +234,15 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "worker_a",
@@ -236,6 +282,15 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
         agent_id: "worker_a",
         payload: {
           role: "worker"
@@ -253,13 +308,22 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
         agent_id: "worker_a",
         payload: {
           role: "worker"
         }
       },
       {
-        ts: "2026-04-24T00:00:01.000Z",
+        ts: "2026-04-24T00:00:02.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "reviewer",
@@ -301,13 +365,22 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
         agent_id: "worker_a",
         payload: {
           role: "worker"
         }
       },
       {
-        ts: "2026-04-24T00:00:01.000Z",
+        ts: "2026-04-24T00:00:02.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "reviewer",
@@ -325,6 +398,15 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "worker_a",
@@ -362,6 +444,102 @@ describe("HTTP routes", () => {
         ts: "2026-04-24T00:00:00.000Z",
         type: "agent.spawned",
         run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects agent messages without agent_id and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        content: "missing sender provenance",
+        source: "agent",
+        intent: "chat",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "agent_id is required when source is agent"
+    });
+    expect(events).toEqual([]);
+
+    await app.close();
+  });
+
+  it("rejects message agent_id values that do not belong to the run and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "ghost",
+        content: "unknown sender",
+        source: "agent",
+        intent: "chat",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "agent_id must reference an agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
         agent_id: "worker_a",
         payload: {
           role: "worker"
@@ -377,6 +555,15 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.spawned",
         run_id: "run_1",
         agent_id: "worker_2",
@@ -409,13 +596,13 @@ describe("HTTP routes", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: ["wake_1"] });
-    expect(events.slice(1).map((event) => event.type)).toEqual([
+    expect(events.slice(2).map((event) => event.type)).toEqual([
       "message.appended",
       "wake.requested",
       "wake.routed",
       "wake.rejected"
     ]);
-    expect(events[2]).toMatchObject({
+    expect(events[3]).toMatchObject({
       type: "wake.requested",
       wake_id: "wake_1",
       payload: {
@@ -423,7 +610,7 @@ describe("HTTP routes", () => {
         reason: "target agent is already running"
       }
     });
-    expect(events[3]).toMatchObject({
+    expect(events[4]).toMatchObject({
       type: "wake.routed",
       wake_id: "wake_1",
       payload: {
@@ -432,7 +619,7 @@ describe("HTTP routes", () => {
         reason: "target agent is already running"
       }
     });
-    expect(events[4]).toMatchObject({
+    expect(events[5]).toMatchObject({
       type: "wake.rejected",
       wake_id: "wake_1",
       payload: {
@@ -450,6 +637,15 @@ describe("HTTP routes", () => {
     const events: AsterEvent[] = [
       {
         ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
         type: "agent.resumed",
         run_id: "run_1",
         task_id: "task_1",
@@ -483,13 +679,13 @@ describe("HTTP routes", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: ["wake_1"] });
-    expect(events.slice(1).map((event) => event.type)).toEqual([
+    expect(events.slice(2).map((event) => event.type)).toEqual([
       "message.appended",
       "wake.requested",
       "wake.routed",
       "wake.rejected"
     ]);
-    expect(events[4]).toMatchObject({
+    expect(events[5]).toMatchObject({
       type: "wake.rejected",
       wake_id: "wake_1",
       payload: {
@@ -505,6 +701,27 @@ describe("HTTP routes", () => {
   it("lists channels, messages, and wake requests, and handles wake actions", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
+      {
+        ts: "2026-04-23T23:59:57.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      },
+      {
+        ts: "2026-04-23T23:59:58.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_2",
+        payload: { role: "manager" }
+      },
+      {
+        ts: "2026-04-23T23:59:59.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_3",
+        payload: { role: "manager" }
+      },
       {
         ts: "2026-04-24T00:00:00.000Z",
         type: "run.created",
@@ -963,6 +1180,20 @@ describe("HTTP routes", () => {
     const app = Fastify();
     const events: AsterEvent[] = [
       {
+        ts: "2026-04-23T23:59:58.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      },
+      {
+        ts: "2026-04-23T23:59:59.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_2",
+        payload: { role: "manager" }
+      },
+      {
         ts: "2026-04-24T00:00:00.000Z",
         type: "run.created",
         run_id: "run_1",
@@ -1071,7 +1302,7 @@ describe("HTTP routes", () => {
     ];
 
     await registerRoutes(app, {
-      readEvents: async () => [events[0], events[1], events[2], events[6], events[3], events[4], events[5]],
+      readEvents: async () => [events[0], events[1], events[2], events[3], events[4], events[8], events[5], events[6], events[7]],
       appendEvent: async (event) => {
         events.push(event);
       },
@@ -1092,6 +1323,237 @@ describe("HTTP routes", () => {
     expect(response.json().map((wake: { id: string; updated_at: string }) => wake.updated_at)).toEqual([
       "2026-04-24T00:00:05.000Z",
       "2026-04-24T00:00:06.000Z"
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects unknown approver_agent_id on wake approval and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approve/approve",
+      payload: { approver_agent_id: "ghost_manager" }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "approver_agent_id must reference an agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("rejects unknown approver_agent_id on wake task conversion and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: {
+        approver_agent_id: "ghost_manager",
+        title: "Follow up"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "approver_agent_id must reference an agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
     ]);
 
     await app.close();
@@ -1215,6 +1677,13 @@ describe("HTTP routes", () => {
     const app = Fastify();
     const events: AsterEvent[] = [
       {
+        ts: "2026-04-23T23:59:59.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      },
+      {
         ts: "2026-04-24T00:00:00.000Z",
         type: "run.created",
         run_id: "run_1",
@@ -1315,6 +1784,13 @@ describe("HTTP routes", () => {
   it("recovers convert-task-update after wake approval append succeeds but task append fails", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
+      {
+        ts: "2026-04-23T23:59:59.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      },
       {
         ts: "2026-04-24T00:00:00.000Z",
         type: "run.created",

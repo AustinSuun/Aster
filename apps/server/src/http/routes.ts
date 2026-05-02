@@ -108,6 +108,13 @@ const existingWakeTaskUpdateId = (events: AsterEvent[], wakeId: string): string 
 const isPendingManagementWake = (wake: WakeRequestState): boolean =>
   wake.route === "management" && wake.status === "pending_management";
 
+const knownAgentIdsForRun = (state: ReturnType<typeof projectEvents>, runId: string): Set<string> =>
+  new Set(
+    Object.values(state.agents)
+      .filter((agent) => agent.run_id === runId)
+      .map((agent) => agent.id)
+  );
+
 export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
   const wakeService = new WakeService({
     appendEvent: deps.appendEvent,
@@ -216,14 +223,20 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     }
 
     const state = projectEvents(await deps.readEvents());
-    const knownAgentIds = new Set(
-      Object.values(state.agents)
-        .filter((agent) => agent.run_id === request.params.runId)
-        .map((agent) => agent.id)
-    );
+    const knownAgentIds = knownAgentIdsForRun(state, request.params.runId);
+    const source = messageSource(request.body.source);
+    const agentId = optionalString(request.body.agent_id);
     const targetAgentId = optionalString(request.body.target_agent_id);
     const mentions = parseMentions(request.body.content);
 
+    if (source === "agent" && agentId === undefined) {
+      reply.code(400);
+      return { error: "agent_id is required when source is agent" };
+    }
+    if (agentId && !knownAgentIds.has(agentId)) {
+      reply.code(400);
+      return { error: "agent_id must reference an agent in the run" };
+    }
     if (targetAgentId && !knownAgentIds.has(targetAgentId)) {
       reply.code(400);
       return { error: "target_agent_id must reference an agent in the run" };
@@ -249,9 +262,9 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     const result = await wakeService.postMessage({
       runId: request.params.runId,
       taskId: optionalString(request.body.task_id),
-      agentId: optionalString(request.body.agent_id),
+      agentId,
       content: request.body.content,
-      source: messageSource(request.body.source),
+      source,
       channelKind: channelKind(request.body.channel_kind),
       targetAgentId,
       runningAgentIds,
@@ -268,8 +281,13 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   }>("/api/runs/:runId/wake-requests/:wakeId/approve", async (request, reply) => {
     const body = isRecord(request.body) ? request.body : {};
     return serializeWakeMutation(request.params.wakeId, async () => {
-      const wake = await findWakeRequest(request.params.runId, request.params.wakeId, deps);
-      if (!wake) {
+      const state = projectEvents(await deps.readEvents());
+      const wake = state.wakeRequests[request.params.wakeId];
+      if (optionalString(body.approver_agent_id) && !knownAgentIdsForRun(state, request.params.runId).has(optionalString(body.approver_agent_id)!)) {
+        reply.code(400);
+        return { error: "approver_agent_id must reference an agent in the run" };
+      }
+      if (!wake || wake.run_id !== request.params.runId) {
         reply.code(404);
         return { error: "wake request not found" };
       }
@@ -339,6 +357,11 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       const events = await deps.readEvents();
       const state = projectEvents(events);
       const wake = state.wakeRequests[request.params.wakeId];
+      const approverAgentId = optionalString(body.approver_agent_id);
+      if (approverAgentId && !knownAgentIdsForRun(state, request.params.runId).has(approverAgentId)) {
+        reply.code(400);
+        return { error: "approver_agent_id must reference an agent in the run" };
+      }
       if (!wake || wake.run_id !== request.params.runId) {
         reply.code(404);
         return { error: "wake request not found" };
@@ -370,7 +393,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
           sourceAgentId: wake.source_agent_id,
           targetAgentId: wake.target_agent_id,
           intent: wake.intent,
-          approverAgentId: optionalString(body.approver_agent_id)
+          approverAgentId
         });
       }
 
