@@ -10,16 +10,23 @@ export function App() {
   const [wakeStatusOverrides, setWakeStatusOverrides] = useState<
     Record<string, Extract<WakeStatus, "approved" | "rejected">>
   >({});
+  const [wakeDecisionOrder, setWakeDecisionOrder] = useState<string[]>([]);
+  const wakeRequestsWithOverrides = demoState.wakeRequests.map((wake) => ({
+    ...wake,
+    status: wakeStatusOverrides[wake.id] ?? wake.status
+  }));
+  const decidedWakeIds = new Set(wakeDecisionOrder);
   const effectiveState = {
     ...demoState,
-    wakeRequests: demoState.wakeRequests.map((wake) => ({
-      ...wake,
-      status: wakeStatusOverrides[wake.id] ?? wake.status
-    }))
+    wakeRequests: [
+      ...wakeRequestsWithOverrides.filter((wake) => !decidedWakeIds.has(wake.id)),
+      ...wakeDecisionOrder.flatMap((wakeId) => wakeRequestsWithOverrides.filter((wake) => wake.id === wakeId))
+    ]
   };
 
   const handleWakeStatusChange = (wakeId: string, status: Extract<WakeStatus, "approved" | "rejected">) => {
     setWakeStatusOverrides((currentOverrides) => ({ ...currentOverrides, [wakeId]: status }));
+    setWakeDecisionOrder((currentOrder) => [...currentOrder.filter((currentWakeId) => currentWakeId !== wakeId), wakeId]);
   };
 
   return (

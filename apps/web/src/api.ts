@@ -122,19 +122,19 @@ export const demoState: DemoState = {
   ],
   wakeRequests: [
     {
-      id: "wake_reviewer",
-      targetAgentId: "reviewer",
-      status: "approved",
-      intent: "collaborate",
-      reason: "reviewer 已经确认协作请求。",
-      sourceMessageId: "msg_3"
-    },
-    {
       id: "wake_worker_b",
       targetAgentId: "worker_b",
       status: "pending_management",
       intent: "collaborate",
       reason: "群聊中明确 @worker_b，需要管理层批准唤醒。",
+      sourceMessageId: "msg_3"
+    },
+    {
+      id: "wake_reviewer",
+      targetAgentId: "reviewer",
+      status: "approved",
+      intent: "collaborate",
+      reason: "reviewer 已经确认协作请求。",
       sourceMessageId: "msg_3"
     }
   ],
