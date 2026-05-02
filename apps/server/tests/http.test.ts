@@ -122,6 +122,130 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("accepts target_agent_id for DM context-only replies without creating wakes", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "following up without a fresh mention",
+        source: "agent",
+        channel_kind: "dm",
+        target_agent_id: "worker_a",
+        intent: "collaborate",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: [] });
+    expect(events).toEqual([
+      {
+        ts: fixedNow,
+        type: "message.appended",
+        run_id: "run_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "following up without a fresh mention",
+          source: "agent",
+          channel_kind: "dm",
+          visibility: "public",
+          mentions: [],
+          intent: "collaborate",
+          thread_id: "dm:run_1:planner:worker_a"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("appends rejected wake events when the mentioned target is already running", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_2",
+        payload: {
+          role: "worker"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "@worker_2 please review the failing test",
+        source: "agent",
+        intent: "collaborate",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: ["wake_1"] });
+    expect(events.slice(1).map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed",
+      "wake.rejected"
+    ]);
+    expect(events[2]).toMatchObject({
+      type: "wake.requested",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_2",
+        reason: "target agent is already running"
+      }
+    });
+    expect(events[3]).toMatchObject({
+      type: "wake.routed",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_2",
+        status: "rejected",
+        reason: "target agent is already running"
+      }
+    });
+    expect(events[4]).toMatchObject({
+      type: "wake.rejected",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_2",
+        reject_reason: "already_running",
+        reason: "target agent is already running"
+      }
+    });
+
+    await app.close();
+  });
+
   it("lists channels, messages, and wake requests, and handles wake actions", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [

@@ -25,6 +25,8 @@ export type PostMessageInput = {
   content: string;
   source: MessageSource;
   channelKind?: ChannelKind;
+  targetAgentId?: string;
+  runningAgentIds?: string[];
   intent: MessageIntent;
   visibility: MessageVisibility;
 };
@@ -80,7 +82,7 @@ const channelKindForMessage = (input: PostMessageInput): ChannelKind => {
 };
 
 const threadIdForMessage = (input: PostMessageInput, channelKind: ChannelKind, mentions: string[]): string => {
-  const primaryTarget = mentions[0];
+  const primaryTarget = mentions[0] ?? input.targetAgentId;
   if (channelKind === "dm" && primaryTarget) {
     const senderToken = input.agentId ?? input.source;
     const namespace = input.visibility === "management" ? `dm:management:${input.runId}` : `dm:${input.runId}`;
@@ -96,6 +98,9 @@ const threadIdForMessage = (input: PostMessageInput, channelKind: ChannelKind, m
 };
 
 const wakeReason = (route: WakeRoute, status: WakeStatus): string => {
+  if (status === "rejected") {
+    return "target agent is already running";
+  }
   if (route === "auto" && status === "approved") {
     return "dm collaborate auto-approved";
   }
@@ -139,7 +144,11 @@ export class WakeService {
       const wakeId = this.options.ids.wake();
       wakeIds.push(wakeId);
       const route = channelKind === "dm" && input.intent === "collaborate" ? "auto" : "management";
-      const status = route === "auto" ? "approved" : "pending_management";
+      const status = input.runningAgentIds?.includes(targetAgentId)
+        ? "rejected"
+        : route === "auto"
+          ? "approved"
+          : "pending_management";
 
       await this.requestWake({
         input,
@@ -244,6 +253,22 @@ export class WakeService {
         payload: {
           ...payload,
           status: args.status
+        }
+      });
+      return;
+    }
+
+    if (args.status === "rejected") {
+      await this.options.appendEvent({
+        ts: this.options.now(),
+        type: "wake.rejected",
+        run_id: args.input.runId,
+        ...(args.input.taskId ? { task_id: args.input.taskId } : {}),
+        wake_id: args.wakeId,
+        payload: {
+          ...payload,
+          status: args.status,
+          reject_reason: "already_running"
         }
       });
     }

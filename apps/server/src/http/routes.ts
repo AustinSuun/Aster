@@ -28,6 +28,7 @@ type MessageBody = {
   agent_id?: unknown;
   source?: unknown;
   channel_kind?: unknown;
+  target_agent_id?: unknown;
   intent?: unknown;
   visibility?: unknown;
 };
@@ -154,6 +155,11 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       return { error: "content must be a string" };
     }
 
+    const state = projectEvents(await deps.readEvents());
+    const runningAgentIds = Object.values(state.agents)
+      .filter((agent) => agent.run_id === request.params.runId && agent.status === "running")
+      .map((agent) => agent.id);
+
     const result = await wakeService.postMessage({
       runId: request.params.runId,
       taskId: optionalString(request.body.task_id),
@@ -161,6 +167,8 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       content: request.body.content,
       source: messageSource(request.body.source),
       channelKind: channelKind(request.body.channel_kind),
+      targetAgentId: optionalString(request.body.target_agent_id),
+      runningAgentIds,
       intent: messageIntent(request.body.intent),
       visibility: messageVisibility(request.body.visibility)
     });

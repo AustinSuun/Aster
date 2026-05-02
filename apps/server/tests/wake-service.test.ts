@@ -160,6 +160,91 @@ describe("WakeService", () => {
     });
   });
 
+  it("keeps DM context-only replies in the DM thread without creating wake requests", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "following up without a fresh mention",
+      source: "agent",
+      channelKind: "dm",
+      targetAgentId: "worker_a",
+      intent: "collaborate",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: [] });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "following up without a fresh mention",
+          source: "agent",
+          channel_kind: "dm",
+          visibility: "public",
+          mentions: [],
+          intent: "collaborate",
+          thread_id: "dm:run_1:planner:worker_a"
+        }
+      }
+    ]);
+  });
+
+  it("rejects explicit mentions to already-running targets instead of creating active wakes", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "@worker_a please review the failing test",
+      source: "agent",
+      channelKind: "dm",
+      intent: "collaborate",
+      visibility: "public",
+      runningAgentIds: ["worker_a"]
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1"] });
+    expect(events.map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed",
+      "wake.rejected"
+    ]);
+    expect(events[1]).toMatchObject({
+      type: "wake.requested",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        reason: "target agent is already running"
+      }
+    });
+    expect(events[2]).toMatchObject({
+      type: "wake.routed",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        route: "auto",
+        status: "rejected",
+        reason: "target agent is already running"
+      }
+    });
+    expect(events[3]).toMatchObject({
+      type: "wake.rejected",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        reject_reason: "already_running",
+        reason: "target agent is already running"
+      }
+    });
+  });
+
   it("uses unique mentions in first-seen order for wake routing", async () => {
     const { events, service } = createService();
 
