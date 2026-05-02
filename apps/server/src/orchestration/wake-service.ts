@@ -115,6 +115,11 @@ export class WakeService {
     const mentions = parseMentions(input.content);
     const channelKind = channelKindForMessage(input);
     const threadId = threadIdForMessage(input, channelKind, mentions);
+    const isContextOnlyDmManagementIntent =
+      channelKind === "dm" &&
+      mentions.length === 0 &&
+      input.targetAgentId !== undefined &&
+      (input.intent === "structure_change" || input.intent === "task_update_request");
 
     await this.options.appendEvent({
       ts: this.options.now(),
@@ -134,11 +139,17 @@ export class WakeService {
       }
     });
 
-    if (input.intent === "chat" || mentions.length === 0) {
+    if (input.intent === "chat" || (mentions.length === 0 && !isContextOnlyDmManagementIntent)) {
       return { messageId, wakeIds: [] };
     }
 
-    const wakeTargets = channelKind === "dm" ? mentions.slice(0, 1) : mentions;
+    const wakeTargets: string[] = isContextOnlyDmManagementIntent
+      ? input.targetAgentId
+        ? [input.targetAgentId]
+        : []
+      : channelKind === "dm"
+        ? mentions.slice(0, 1)
+        : mentions;
     const wakeIds: string[] = [];
     for (const targetAgentId of wakeTargets) {
       const wakeId = this.options.ids.wake();

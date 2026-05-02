@@ -195,6 +195,58 @@ describe("WakeService", () => {
     ]);
   });
 
+  it("routes DM context-only structure changes to pending management for the target agent", async () => {
+    const { events, service } = createService();
+
+    const result = await service.postMessage({
+      runId: "run_1",
+      agentId: "planner",
+      content: "please reorganize the task breakdown",
+      source: "agent",
+      channelKind: "dm",
+      targetAgentId: "worker_a",
+      intent: "structure_change",
+      visibility: "public"
+    });
+
+    expect(result).toEqual({ messageId: "msg_1", wakeIds: ["wake_1"] });
+    expect(events.map((event) => event.type)).toEqual([
+      "message.appended",
+      "wake.requested",
+      "wake.routed"
+    ]);
+    expect(events[0]).toMatchObject({
+      type: "message.appended",
+      message_id: "msg_1",
+      agent_id: "planner",
+      payload: {
+        channel_kind: "dm",
+        mentions: [],
+        intent: "structure_change",
+        thread_id: "dm:run_1:planner:worker_a"
+      }
+    });
+    expect(events[1]).toMatchObject({
+      type: "wake.requested",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        intent: "structure_change",
+        route: "management"
+      }
+    });
+    expect(events[2]).toMatchObject({
+      type: "wake.routed",
+      wake_id: "wake_1",
+      payload: {
+        target_agent_id: "worker_a",
+        intent: "structure_change",
+        route: "management",
+        status: "pending_management"
+      }
+    });
+  });
+
   it("rejects explicit mentions to already-running targets instead of creating active wakes", async () => {
     const { events, service } = createService();
 

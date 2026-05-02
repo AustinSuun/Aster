@@ -328,6 +328,139 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("routes DM context-only structure changes to management for the target agent", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.closed",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {}
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/messages",
+      payload: {
+        agent_id: "planner",
+        content: "please reorganize the task breakdown",
+        source: "agent",
+        channel_kind: "dm",
+        target_agent_id: "worker_a",
+        intent: "structure_change",
+        visibility: "public"
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message_id: "msg_1", wake_ids: ["wake_1"] });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "planner",
+        payload: {
+          role: "planner"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.closed",
+        run_id: "run_1",
+        agent_id: "worker_a",
+        payload: {}
+      },
+      {
+        ts: fixedNow,
+        type: "message.appended",
+        run_id: "run_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "please reorganize the task breakdown",
+          source: "agent",
+          channel_kind: "dm",
+          visibility: "public",
+          mentions: [],
+          intent: "structure_change",
+          thread_id: "dm:run_1:planner:worker_a"
+        }
+      },
+      {
+        ts: fixedNow,
+        type: "wake.requested",
+        run_id: "run_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "dm",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "structure_change",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: fixedNow,
+        type: "wake.routed",
+        run_id: "run_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "dm",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "structure_change",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
   it("rejects dm target_agent_id values that do not belong to the run and appends no events", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
