@@ -1,7 +1,7 @@
 # Aster Multi-CLI Workspace And Agent Board Design
 
 Date: 2026-05-02
-Status: Draft for user review
+Status: Post-v1 backlog design for later review
 
 ## 1. Summary
 
@@ -19,6 +19,17 @@ The new direction keeps Aster's core differentiation in orchestration, visibilit
    - a lightweight interactive board for idea rehearsal, discussion, and selective handoff into execution
 
 The board is not a generic drawing feature. Its purpose is to improve information transfer quality between humans and agents, reduce coordination loss, and make ideas easier to turn into tasks.
+
+## 1.1 Adoption Timing
+
+This document is intentionally recorded as a post-v1 direction rather than current in-scope implementation work.
+
+The plan is:
+
+- finish the current v1 implementation first
+- collect the real shortcomings, friction points, and structural limits discovered during v1
+- revisit this design together with those v1 issues
+- decide which parts should become the next implementation slice
 
 ## 2. Confirmed Product Decisions
 
