@@ -1442,6 +1442,120 @@ describe("HTTP routes", () => {
     await app.close();
   });
 
+  it("rejects non-manager approver_agent_id on wake approval and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approve/approve",
+      payload: { approver_agent_id: "worker_1" }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "approver_agent_id must reference a manager agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "worker_1",
+        payload: {
+          role: "worker"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
   it("rejects unknown approver_agent_id on wake task conversion and appends no events", async () => {
     const app = Fastify();
     const events: AsterEvent[] = [
@@ -1555,6 +1669,270 @@ describe("HTTP routes", () => {
         }
       }
     ]);
+
+    await app.close();
+  });
+
+  it("rejects non-manager approver_agent_id on wake task conversion and appends no events", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer_1",
+        payload: {
+          role: "reviewer"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: {
+        approver_agent_id: "reviewer_1",
+        title: "Follow up"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "approver_agent_id must reference a manager agent in the run"
+    });
+    expect(events).toEqual([
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "reviewer_1",
+        payload: {
+          role: "reviewer"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_1",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ]);
+
+    await app.close();
+  });
+
+  it("accepts manager approver_agent_id for wake approval and task conversion", async () => {
+    const app = Fastify();
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        agent_id: "manager_1",
+        payload: {
+          role: "manager"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_approve",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_2",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_2",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_3",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval"
+        }
+      },
+      {
+        ts: "2026-04-24T00:00:04.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_convert",
+        payload: {
+          source_message_id: "msg_2",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_3",
+          intent: "task_update_request",
+          route: "management",
+          reason: "needs approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    await registerRoutes(app, {
+      readEvents: async () => events,
+      appendEvent: async (event) => {
+        events.push(event);
+      },
+      now: () => fixedNow,
+      ids: createIds()
+    });
+
+    const approveResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_approve/approve",
+      payload: { approver_agent_id: "manager_1" }
+    });
+
+    expect(approveResponse.statusCode).toBe(200);
+    expect(approveResponse.json()).toEqual({ ok: true });
+
+    const convertResponse = await app.inject({
+      method: "POST",
+      url: "/api/runs/run_1/wake-requests/wake_convert/convert-task-update",
+      payload: {
+        approver_agent_id: "manager_1",
+        title: "Follow up"
+      }
+    });
+
+    expect(convertResponse.statusCode).toBe(200);
+    expect(convertResponse.json()).toEqual({ ok: true, task_id: "task_followup_1" });
+    expect(events).toContainEqual({
+      ts: fixedNow,
+      type: "wake.approved",
+      run_id: "run_1",
+      task_id: "task_1",
+      wake_id: "wake_approve",
+      payload: {
+        source_message_id: "msg_1",
+        source_channel_kind: "task",
+        source_agent_id: "planner",
+        target_agent_id: "worker_2",
+        intent: "task_update_request",
+        route: "management",
+        reason: "management approved wake request",
+        approver_agent_id: "manager_1"
+      }
+    });
+    expect(events).toContainEqual({
+      ts: fixedNow,
+      type: "wake.approved",
+      run_id: "run_1",
+      task_id: "task_1",
+      wake_id: "wake_convert",
+      payload: {
+        source_message_id: "msg_2",
+        source_channel_kind: "task",
+        source_agent_id: "planner",
+        target_agent_id: "worker_3",
+        intent: "task_update_request",
+        route: "management",
+        reason: "management approved wake request",
+        approver_agent_id: "manager_1"
+      }
+    });
 
     await app.close();
   });

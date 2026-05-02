@@ -115,6 +115,11 @@ const knownAgentIdsForRun = (state: ReturnType<typeof projectEvents>, runId: str
       .map((agent) => agent.id)
   );
 
+const isManagerAgentForRun = (state: ReturnType<typeof projectEvents>, runId: string, agentId: string): boolean =>
+  Object.values(state.agents).some(
+    (agent) => agent.run_id === runId && agent.id === agentId && agent.role === "manager"
+  );
+
 export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
   const wakeService = new WakeService({
     appendEvent: deps.appendEvent,
@@ -283,9 +288,14 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     return serializeWakeMutation(request.params.wakeId, async () => {
       const state = projectEvents(await deps.readEvents());
       const wake = state.wakeRequests[request.params.wakeId];
-      if (optionalString(body.approver_agent_id) && !knownAgentIdsForRun(state, request.params.runId).has(optionalString(body.approver_agent_id)!)) {
+      const approverAgentId = optionalString(body.approver_agent_id);
+      if (approverAgentId && !knownAgentIdsForRun(state, request.params.runId).has(approverAgentId)) {
         reply.code(400);
         return { error: "approver_agent_id must reference an agent in the run" };
+      }
+      if (approverAgentId && !isManagerAgentForRun(state, request.params.runId, approverAgentId)) {
+        reply.code(400);
+        return { error: "approver_agent_id must reference a manager agent in the run" };
       }
       if (!wake || wake.run_id !== request.params.runId) {
         reply.code(404);
@@ -305,7 +315,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
         sourceAgentId: wake.source_agent_id,
         targetAgentId: wake.target_agent_id,
         intent: wake.intent,
-        approverAgentId: optionalString(body.approver_agent_id)
+        approverAgentId
       });
 
       return { ok: true };
@@ -361,6 +371,10 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       if (approverAgentId && !knownAgentIdsForRun(state, request.params.runId).has(approverAgentId)) {
         reply.code(400);
         return { error: "approver_agent_id must reference an agent in the run" };
+      }
+      if (approverAgentId && !isManagerAgentForRun(state, request.params.runId, approverAgentId)) {
+        reply.code(400);
+        return { error: "approver_agent_id must reference a manager agent in the run" };
       }
       if (!wake || wake.run_id !== request.params.runId) {
         reply.code(404);

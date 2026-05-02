@@ -121,7 +121,7 @@ export type AgentState = {
   id: string;
   run_id: string;
   task_id?: string;
-  role: "planner" | "reviewer" | "worker";
+  role: "manager" | "planner" | "reviewer" | "worker";
   engine: "codex";
   status: "running" | "closed" | "interrupted";
   updated_at: string;

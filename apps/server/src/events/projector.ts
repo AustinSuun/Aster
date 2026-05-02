@@ -65,7 +65,7 @@ const wakeExecutionMode = (value: unknown): WakeRequestState["execution_mode"] |
   value === "spawned" || value === "resumed" ? value : undefined;
 
 const agentRole = (value: unknown): AgentState["role"] =>
-  oneOf(value, ["planner", "reviewer", "worker"], "worker");
+  oneOf(value, ["manager", "planner", "reviewer", "worker"], "worker");
 
 const workspaceKind = (value: unknown): WorkspaceState["kind"] =>
   oneOf(value, ["git-worktree", "temp-copy"], "temp-copy");

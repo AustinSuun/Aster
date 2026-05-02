@@ -404,4 +404,29 @@ describe("JsonlEventLog", () => {
       updated_at: "2026-04-24T00:00:03.000Z"
     });
   });
+
+  it("projects manager agents as manager role", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.agents["manager_1"]).toMatchObject({
+      id: "manager_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      role: "manager",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:00.000Z"
+    });
+  });
 });
