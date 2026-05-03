@@ -2,6 +2,7 @@ import type { AgentSummary } from "../api";
 import { StatusBadge } from "./StatusBadge";
 
 const roleLabels: Record<AgentSummary["role"], string> = {
+  manager: "管理",
   planner: "规划",
   reviewer: "审查",
   worker: "执行"

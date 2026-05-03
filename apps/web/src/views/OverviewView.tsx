@@ -6,6 +6,7 @@ import { TaskTimeline } from "../components/TaskTimeline";
 export function OverviewView(props: { state: DemoState }) {
   const completedTasks = props.state.tasks.filter((task) => task.status === "completed").length;
   const activeAgents = props.state.agents.filter((agent) => agent.status === "running").length;
+  const pendingWakes = props.state.wakeRequests.filter((wake) => wake.status === "pending_management");
 
   return (
     <div className="view-stack">
@@ -32,6 +33,10 @@ export function OverviewView(props: { state: DemoState }) {
         <article className="metric-card">
           <span>目标分支</span>
           <strong>{props.state.run.branch}</strong>
+        </article>
+        <article className="metric-card">
+          <span>待处理唤醒</span>
+          <strong>{pendingWakes.length}</strong>
         </article>
       </section>
 
@@ -60,6 +65,24 @@ export function OverviewView(props: { state: DemoState }) {
           <TaskTimeline tasks={props.state.tasks} />
         </section>
       </div>
+
+      <section className="panel wake-summary-panel">
+        <div className="panel-header">
+          <div>
+            <span className="eyebrow">Management</span>
+            <h2>管理待办</h2>
+          </div>
+          <span className="panel-count">{pendingWakes.length} 项</span>
+        </div>
+        <div className="wake-summary-list">
+          {pendingWakes.map((wake) => (
+            <article className="wake-summary-row" key={wake.id}>
+              <strong>@{wake.targetAgentId}</strong>
+              <span>{wake.reason}</span>
+            </article>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

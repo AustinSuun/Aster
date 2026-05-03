@@ -145,6 +145,153 @@ describe("JsonlEventLog", () => {
     expect(state.mergeDecisions["merge_1"].decision).toBe("apply");
   });
 
+  it("projects messages, threads, and wake requests", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "planner",
+        message_id: "msg_1",
+        payload: {
+          content: "@worker_a please check the tests",
+          source: "agent",
+          channel_kind: "task",
+          visibility: "public",
+          mentions: ["worker_a"],
+          intent: "collaborate",
+          thread_id: "task:task_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:01.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:02.000Z",
+        type: "wake.routed",
+        run_id: "run_1",
+        task_id: "task_1",
+        wake_id: "wake_1",
+        payload: {
+          source_message_id: "msg_1",
+          source_channel_kind: "task",
+          source_agent_id: "planner",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "management",
+          reason: "group mention requires management approval",
+          status: "pending_management"
+        }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.messages["msg_1"]).toMatchObject({
+      id: "msg_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      agent_id: "planner",
+      content: "@worker_a please check the tests",
+      channel_kind: "task",
+      visibility: "public",
+      mentions: ["worker_a"],
+      intent: "collaborate",
+      thread_id: "task:task_1"
+    });
+    expect(state.threads["task:task_1"]).toMatchObject({
+      id: "task:task_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      channel_kind: "task",
+      message_ids: ["msg_1"]
+    });
+    expect(state.wakeRequests["wake_1"]).toMatchObject({
+      id: "wake_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      source_message_id: "msg_1",
+      target_agent_id: "worker_a",
+      intent: "collaborate",
+      route: "management",
+      status: "pending_management"
+    });
+  });
+
+  it("uses safe chat wake defaults for missing and invalid enum payload values", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-27T00:00:00.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        message_id: "msg_invalid_source",
+        payload: {
+          content: "invalid source",
+          source: "bot",
+          thread_id: "run:run_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:01.000Z",
+        type: "message.appended",
+        run_id: "run_1",
+        message_id: "msg_missing_source",
+        payload: {
+          content: "missing source",
+          thread_id: "run:run_1"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:02.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        wake_id: "wake_invalid_route",
+        payload: {
+          source_message_id: "msg_invalid_source",
+          source_channel_kind: "run",
+          target_agent_id: "worker_a",
+          intent: "collaborate",
+          route: "direct",
+          reason: "invalid route"
+        }
+      },
+      {
+        ts: "2026-04-27T00:00:03.000Z",
+        type: "wake.requested",
+        run_id: "run_1",
+        wake_id: "wake_missing_route",
+        payload: {
+          source_message_id: "msg_missing_source",
+          source_channel_kind: "run",
+          target_agent_id: "worker_b",
+          intent: "collaborate",
+          reason: "missing route"
+        }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.messages["msg_invalid_source"].source).toBe("user");
+    expect(state.messages["msg_missing_source"].source).toBe("user");
+    expect(state.wakeRequests["wake_invalid_route"].route).toBe("management");
+    expect(state.wakeRequests["wake_missing_route"].route).toBe("management");
+  });
+
   it("derives merge decisions from event type instead of payload", () => {
     const events: AsterEvent[] = [
       {
@@ -198,5 +345,88 @@ describe("JsonlEventLog", () => {
     expect(state.agents["agent_1"].role).toBe("worker");
     expect(state.workspaces["workspace_1"].kind).toBe("temp-copy");
     expect(state.artifacts["artifact_1"].verification_status).toBe("not_run");
+  });
+
+  it("projects resumed agents as running whether or not they were previously spawned", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: { role: "reviewer" }
+      },
+      {
+        ts: "2026-04-24T00:00:01.000Z",
+        type: "agent.closed",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: {}
+      },
+      {
+        ts: "2026-04-24T00:00:02.000Z",
+        type: "agent.resumed",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "worker_existing",
+        payload: { role: "reviewer" }
+      },
+      {
+        ts: "2026-04-24T00:00:03.000Z",
+        type: "agent.resumed",
+        run_id: "run_2",
+        task_id: "task_2",
+        agent_id: "worker_new",
+        payload: { role: "planner" }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.agents["worker_existing"]).toMatchObject({
+      id: "worker_existing",
+      run_id: "run_1",
+      task_id: "task_1",
+      role: "reviewer",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:02.000Z"
+    });
+    expect(state.agents["worker_new"]).toMatchObject({
+      id: "worker_new",
+      run_id: "run_2",
+      task_id: "task_2",
+      role: "planner",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:03.000Z"
+    });
+  });
+
+  it("projects manager agents as manager role", () => {
+    const events: AsterEvent[] = [
+      {
+        ts: "2026-04-24T00:00:00.000Z",
+        type: "agent.spawned",
+        run_id: "run_1",
+        task_id: "task_1",
+        agent_id: "manager_1",
+        payload: { role: "manager" }
+      }
+    ];
+
+    const state = projectEvents(events);
+
+    expect(state.agents["manager_1"]).toMatchObject({
+      id: "manager_1",
+      run_id: "run_1",
+      task_id: "task_1",
+      role: "manager",
+      engine: "codex",
+      status: "running",
+      updated_at: "2026-04-24T00:00:00.000Z"
+    });
   });
 });

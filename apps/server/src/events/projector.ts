@@ -3,9 +3,19 @@ import type {
   AsterEvent,
   AsterState,
   ArtifactState,
+  ChannelKind,
   MergeDecisionState,
+  MessageIntent,
+  MessageSource,
+  MessageState,
+  MessageVisibility,
   RunState,
   TaskState,
+  ThreadState,
+  WakeIntent,
+  WakeRequestState,
+  WakeRoute,
+  WakeStatus,
   WorkspaceState
 } from "./types";
 
@@ -14,6 +24,9 @@ const emptyState = (): AsterState => ({
   tasks: {},
   agents: {},
   workspaces: {},
+  messages: {},
+  threads: {},
+  wakeRequests: {},
   artifacts: {},
   mergeDecisions: {}
 });
@@ -24,11 +37,35 @@ const stringArray = (value: unknown): string[] =>
 const stringValue = (value: unknown, fallback = ""): string =>
   typeof value === "string" ? value : fallback;
 
+const optionalString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
   typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 
+const channelKind = (value: unknown, fallback: ChannelKind = "run"): ChannelKind =>
+  oneOf(value, ["dm", "task", "run", "management"], fallback);
+
+const messageSource = (value: unknown): MessageSource => oneOf(value, ["user", "agent", "manager"], "user");
+
+const messageVisibility = (value: unknown): MessageVisibility => oneOf(value, ["public", "management"], "public");
+
+const messageIntent = (value: unknown): MessageIntent =>
+  oneOf(value, ["chat", "collaborate", "structure_change", "task_update_request"], "chat");
+
+const wakeIntent = (value: unknown, fallback: WakeIntent = "collaborate"): WakeIntent =>
+  oneOf(value, ["collaborate", "structure_change", "task_update_request"], fallback);
+
+const wakeRoute = (value: unknown, fallback: WakeRoute = "management"): WakeRoute =>
+  oneOf(value, ["auto", "management"], fallback);
+
+const wakeStatus = (value: unknown, fallback: WakeStatus = "requested"): WakeStatus =>
+  oneOf(value, ["requested", "pending_management", "approved", "rejected", "executed", "expired"], fallback);
+
+const wakeExecutionMode = (value: unknown): WakeRequestState["execution_mode"] | undefined =>
+  value === "spawned" || value === "resumed" ? value : undefined;
+
 const agentRole = (value: unknown): AgentState["role"] =>
-  oneOf(value, ["planner", "reviewer", "worker"], "worker");
+  oneOf(value, ["manager", "planner", "reviewer", "worker"], "worker");
 
 const workspaceKind = (value: unknown): WorkspaceState["kind"] =>
   oneOf(value, ["git-worktree", "temp-copy"], "temp-copy");
@@ -63,6 +100,22 @@ const mergeDecisionFromEventType = (eventType: AsterEvent["type"]): MergeDecisio
     return "redispatch";
   }
   return undefined;
+};
+
+const wakeStatusFromEvent = (event: AsterEvent, previous?: WakeRequestState): WakeStatus => {
+  if (event.type === "wake.routed") {
+    return wakeStatus(event.payload.status, previous?.status ?? "requested");
+  }
+  if (event.type === "wake.approved") {
+    return "approved";
+  }
+  if (event.type === "wake.rejected") {
+    return "rejected";
+  }
+  if (event.type === "wake.executed") {
+    return "executed";
+  }
+  return "requested";
 };
 
 export function projectEvents(events: AsterEvent[]): AsterState {
@@ -136,6 +189,24 @@ export function projectEvents(events: AsterEvent[]): AsterState {
       }
     }
 
+    if (event.type === "agent.resumed" && event.agent_id) {
+      const agent = state.agents[event.agent_id];
+      if (agent) {
+        agent.status = "running";
+        agent.updated_at = event.ts;
+      } else {
+        state.agents[event.agent_id] = {
+          id: event.agent_id,
+          run_id: event.run_id,
+          task_id: event.task_id,
+          role: agentRole(event.payload.role),
+          engine: "codex",
+          status: "running",
+          updated_at: event.ts
+        } satisfies AgentState;
+      }
+    }
+
     if (event.type === "workspace.ready" && event.workspace_id) {
       state.workspaces[event.workspace_id] = {
         id: event.workspace_id,
@@ -146,6 +217,72 @@ export function projectEvents(events: AsterEvent[]): AsterState {
         root_path: stringValue(event.payload.root_path),
         updated_at: event.ts
       } satisfies WorkspaceState;
+    }
+
+    if (event.type === "message.appended" && event.message_id) {
+      const channel_kind = channelKind(event.payload.channel_kind);
+      const visibility = messageVisibility(event.payload.visibility);
+      const thread_id = stringValue(event.payload.thread_id, `run:${event.run_id}`);
+
+      state.messages[event.message_id] = {
+        id: event.message_id,
+        run_id: event.run_id,
+        task_id: event.task_id,
+        agent_id: event.agent_id,
+        content: stringValue(event.payload.content),
+        source: messageSource(event.payload.source),
+        channel_kind,
+        visibility,
+        mentions: stringArray(event.payload.mentions),
+        intent: messageIntent(event.payload.intent),
+        thread_id,
+        created_at: event.ts,
+        updated_at: event.ts
+      } satisfies MessageState;
+
+      const thread = state.threads[thread_id] ?? {
+        id: thread_id,
+        run_id: event.run_id,
+        task_id: event.task_id,
+        channel_kind,
+        visibility,
+        message_ids: [],
+        updated_at: event.ts
+      };
+      if (!thread.message_ids.includes(event.message_id)) {
+        thread.message_ids.push(event.message_id);
+      }
+      thread.updated_at = event.ts;
+      state.threads[thread_id] = thread satisfies ThreadState;
+    }
+
+    if (
+      (event.type === "wake.requested" ||
+        event.type === "wake.routed" ||
+        event.type === "wake.approved" ||
+        event.type === "wake.rejected" ||
+        event.type === "wake.executed") &&
+      event.wake_id
+    ) {
+      const previous = state.wakeRequests[event.wake_id];
+      const executionMode = wakeExecutionMode(event.payload.execution_mode);
+      state.wakeRequests[event.wake_id] = {
+        id: event.wake_id,
+        run_id: event.run_id,
+        task_id: event.task_id ?? previous?.task_id,
+        source_message_id: stringValue(event.payload.source_message_id, previous?.source_message_id),
+        source_channel_kind: channelKind(event.payload.source_channel_kind, previous?.source_channel_kind),
+        source_agent_id: optionalString(event.payload.source_agent_id) ?? previous?.source_agent_id,
+        target_agent_id: stringValue(event.payload.target_agent_id, previous?.target_agent_id),
+        intent: wakeIntent(event.payload.intent, previous?.intent),
+        route: wakeRoute(event.payload.route, previous?.route),
+        reason: stringValue(event.payload.reason, previous?.reason),
+        status: wakeStatusFromEvent(event, previous),
+        approver_agent_id: optionalString(event.payload.approver_agent_id) ?? previous?.approver_agent_id,
+        reject_reason: optionalString(event.payload.reject_reason) ?? previous?.reject_reason,
+        execution_mode: executionMode ?? previous?.execution_mode,
+        updated_at: event.ts
+      } satisfies WakeRequestState;
     }
 
     if (event.type === "artifact.submitted" && event.artifact_id && event.task_id) {

@@ -18,6 +18,11 @@ export type EventType =
   | "workspace.ready"
   | "workspace.cleaned"
   | "message.appended"
+  | "wake.requested"
+  | "wake.routed"
+  | "wake.approved"
+  | "wake.rejected"
+  | "wake.executed"
   | "artifact.submitted"
   | "artifact.reviewed"
   | "validation.started"
@@ -33,10 +38,64 @@ export type AsterEvent = {
   run_id: string;
   task_id?: string;
   agent_id?: string;
+  message_id?: string;
+  wake_id?: string;
   workspace_id?: string;
   artifact_id?: string;
   decision_id?: string;
   payload: Record<string, unknown>;
+};
+
+export type MessageSource = "user" | "agent" | "manager";
+export type ChannelKind = "dm" | "task" | "run" | "management";
+export type MessageVisibility = "public" | "management";
+export type MessageIntent = "chat" | "collaborate" | "structure_change" | "task_update_request";
+export type WakeIntent = Exclude<MessageIntent, "chat">;
+export type WakeRoute = "auto" | "management";
+export type WakeStatus = "requested" | "pending_management" | "approved" | "rejected" | "executed" | "expired";
+
+export type MessageState = {
+  id: string;
+  run_id: string;
+  task_id?: string;
+  agent_id?: string;
+  content: string;
+  source: MessageSource;
+  channel_kind: ChannelKind;
+  visibility: MessageVisibility;
+  mentions: string[];
+  intent: MessageIntent;
+  thread_id: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ThreadState = {
+  id: string;
+  run_id: string;
+  task_id?: string;
+  channel_kind: ChannelKind;
+  visibility: MessageVisibility;
+  message_ids: string[];
+  updated_at: string;
+};
+
+export type WakeRequestState = {
+  id: string;
+  run_id: string;
+  task_id?: string;
+  source_message_id: string;
+  source_channel_kind: ChannelKind;
+  source_agent_id?: string;
+  target_agent_id: string;
+  intent: WakeIntent;
+  route: WakeRoute;
+  reason: string;
+  status: WakeStatus;
+  approver_agent_id?: string;
+  reject_reason?: string;
+  execution_mode?: "spawned" | "resumed";
+  updated_at: string;
 };
 
 export type RunState = {
@@ -62,7 +121,7 @@ export type AgentState = {
   id: string;
   run_id: string;
   task_id?: string;
-  role: "planner" | "reviewer" | "worker";
+  role: "manager" | "planner" | "reviewer" | "worker";
   engine: "codex";
   status: "running" | "closed" | "interrupted";
   updated_at: string;
@@ -104,6 +163,9 @@ export type AsterState = {
   tasks: Record<string, TaskState>;
   agents: Record<string, AgentState>;
   workspaces: Record<string, WorkspaceState>;
+  messages: Record<string, MessageState>;
+  threads: Record<string, ThreadState>;
+  wakeRequests: Record<string, WakeRequestState>;
   artifacts: Record<string, ArtifactState>;
   mergeDecisions: Record<string, MergeDecisionState>;
 };
